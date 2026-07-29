@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>WebP to JPG</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .file-list{ display:flex; flex-direction:column; gap:10px; margin-top:18px; }
+  .file-row{
+    display:flex; align-items:center; gap:12px; padding:10px; border:1px solid var(--border);
+    border-radius:8px; background:var(--bg);
+  }
+  .file-row img{
+    width:56px; height:56px; object-fit:cover; border-radius:6px; flex-shrink:0;
+    background:repeating-conic-gradient(#8883 0% 25%, transparent 0% 50%) 50% / 10px 10px;
+  }
+  .file-row .file-info{ flex:1; min-width:0; }
+  .file-row .file-name{ font-size:0.9rem; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file-row .file-sizes{ font-size:0.82rem; color:var(--muted2); margin-top:3px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .file-row .file-status{ font-size:0.78rem; color:var(--muted2); margin-top:2px; }
+  .file-row .remove-btn{
+    background:none; border:none; color:var(--muted2); cursor:pointer; font-size:1.2rem;
+    padding:4px 8px; flex-shrink:0; line-height:1;
+  }
+  .file-row .remove-btn:hover{ color:var(--danger); }
+  .color-input-row{ display:flex; align-items:center; gap:8px; }
+  input[type=color]{
+    width:40px; height:36px; padding:2px; border-radius:7px; border:1px solid var(--border);
+    background:var(--bg); cursor:pointer;
+  }
+
+  .result-grid{ display:flex; flex-wrap:wrap; gap:16px; }
+  .result-card{
+    border:1px solid var(--border); border-radius:8px; padding:10px; width:220px;
+    display:flex; flex-direction:column; gap:8px; background:var(--bg);
+  }
+  .result-card img{
+    max-width:100%; max-height:200px; width:auto; height:auto; border-radius:6px;
+    display:block; margin:0 auto; cursor:grab;
+  }
+  .result-card .result-card-name{
+    font-size:0.82rem; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .result-card .result-card-size{ font-size:0.78rem; color:var(--muted2); }
+  .result-card .btn{ align-self:flex-start; }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#129520; Mike&rsquo;s Pitch Deck Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="video-to-gif.html">Video &rarr; GIF</a>
+      <a href="webp-to-jpg.html" class="active">WebP &rarr; JPG</a>
+      <a href="ai-photo-upscaler.html">AI Photo Upscaler <span class="badge-wip">WIP</span></a>
+      <a href="deck-generator.html">Deck Generator <span class="badge-wip">WIP</span></a>
+      <a href="pitch-builder.html">Pitch Builder <span class="badge-wip">WIP</span></a>
+    </nav>
+  </div>
+</header>
+<div class="app">
+  <header>
+    <h1>WebP &rarr; JPG</h1>
+    <p class="subtitle">Convert one or more local WebP images to JPG. Everything runs in your browser &mdash; nothing is uploaded.</p>
+  </header>
+
+  <section class="card dropzone" id="dropzone">
+    <input type="file" id="fileInput" accept="image/webp,.webp" multiple hidden>
+    <button class="btn primary" id="chooseFileBtn">Choose WebP file(s)</button>
+    <p class="hint">or drag &amp; drop WebP images here &mdash; you can select more than one</p>
+    <span class="filename" id="fileName"></span>
+  </section>
+
+  <section class="card" id="editorSection" hidden>
+    <div class="file-list" id="fileList"></div>
+
+    <div class="controls-grid">
+      <label class="field">
+        <span>JPG quality (<span id="qualityValue">85</span>%)</span>
+        <input type="range" id="qualitySlider" min="10" max="100" value="85">
+      </label>
+
+      <label class="field">
+        <span>Background for transparency</span>
+        <div class="color-input-row">
+          <input type="color" id="bgColor" value="#ffffff">
+          <span id="bgColorLabel" style="font-size:0.85rem; color:var(--muted2);">#ffffff</span>
+        </div>
+      </label>
+    </div>
+
+    <div class="summary" id="summaryLine"></div>
+
+    <div class="action-row">
+      <button class="btn" id="downloadAllBtn" hidden>Download all</button>
+      <button class="btn primary large" id="convertBtn">Convert to JPG</button>
+    </div>
+
+    <div class="progress-wrap" id="progressWrap" hidden>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-status" id="progressStatus"></div>
+    </div>
+  </section>
+
+  <section class="card" id="resultSection" hidden>
+    <h2 style="margin-top:0;">Converted JPGs</h2>
+    <p class="hint" style="margin:0 0 14px;">Drag an image straight into Google Slides (or anywhere else), or use its download button.</p>
+    <div class="result-grid" id="resultGrid"></div>
+  </section>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+
+  const fileInput = $("fileInput"), chooseFileBtn = $("chooseFileBtn"), fileNameEl = $("fileName");
+  const dropzone = $("dropzone"), editorSection = $("editorSection");
+  const fileListEl = $("fileList");
+  const qualitySlider = $("qualitySlider"), qualityValue = $("qualityValue");
+  const bgColor = $("bgColor"), bgColorLabel = $("bgColorLabel");
+  const summaryLine = $("summaryLine");
+  const convertBtn = $("convertBtn"), downloadAllBtn = $("downloadAllBtn");
+  const progressWrap = $("progressWrap"), progressFill = $("progressFill"), progressStatus = $("progressStatus");
+  const resultSection = $("resultSection"), resultGrid = $("resultGrid");
+
+  let items = [];
+  let nextId = 0;
+
+  function fmtBytes(n) {
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    return (n / (1024 * 1024)).toFixed(2) + " MB";
+  }
+
+  function isWebp(file) {
+    return file.type === "image/webp" || /\.webp$/i.test(file.name);
+  }
+
+  // ---------- File loading ----------
+  chooseFileBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files.length) loadFiles(fileInput.files);
+  });
+  ["dragover"].forEach((evt) => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach((evt) => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+  dropzone.addEventListener("drop", (e) => {
+    if (e.dataTransfer.files && e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
+  });
+
+  function loadFiles(fileList) {
+    const all = Array.from(fileList);
+    const files = all.filter(isWebp);
+    const skipped = all.length - files.length;
+    if (files.length === 0) {
+      alert("Please choose WebP image files (.webp).");
+      return;
+    }
+
+    items.forEach((it) => {
+      if (it.objectUrl) URL.revokeObjectURL(it.objectUrl);
+      if (it.resultUrl) URL.revokeObjectURL(it.resultUrl);
+    });
+
+    items = files.map((file) => ({
+      id: nextId++,
+      file,
+      objectUrl: URL.createObjectURL(file),
+      status: "pending",
+      resultBlob: null,
+      resultUrl: null,
+      el: null
+    }));
+
+    fileNameEl.textContent =
+      (files.length === 1 ? files[0].name : `${files.length} files selected`) +
+      (skipped ? ` (${skipped} non-WebP file${skipped === 1 ? "" : "s"} skipped)` : "");
+
+    editorSection.hidden = false;
+    downloadAllBtn.hidden = true;
+    resultSection.hidden = true;
+    resultGrid.innerHTML = "";
+    renderList();
+    updateSummary();
+  }
+
+  function statusLabel(status) {
+    if (status === "converting") return "Converting…";
+    if (status === "done") return "Converted";
+    if (status === "error") return "Conversion failed";
+    return "Ready to convert";
+  }
+
+  function renderList() {
+    fileListEl.innerHTML = "";
+    items.forEach((it) => {
+      const row = document.createElement("div");
+      row.className = "file-row";
+
+      const img = document.createElement("img");
+      img.src = it.objectUrl;
+      img.alt = "";
+
+      const info = document.createElement("div");
+      info.className = "file-info";
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "file-name";
+      nameEl.textContent = it.file.name;
+      nameEl.title = it.file.name;
+
+      const sizesEl = document.createElement("div");
+      sizesEl.className = "file-sizes";
+      sizesEl.textContent = fmtBytes(it.file.size);
+
+      const statusEl = document.createElement("div");
+      statusEl.className = "file-status";
+      statusEl.textContent = statusLabel(it.status);
+
+      info.appendChild(nameEl);
+      info.appendChild(sizesEl);
+      info.appendChild(statusEl);
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "remove-btn";
+      removeBtn.title = "Remove";
+      removeBtn.textContent = "×";
+      removeBtn.addEventListener("click", () => removeItem(it.id));
+
+      row.appendChild(img);
+      row.appendChild(info);
+      row.appendChild(removeBtn);
+      fileListEl.appendChild(row);
+
+      it.el = { sizesEl, statusEl };
+    });
+  }
+
+  function outputName(it) {
+    const base = it.file.name.replace(/\.[^./\\]+$/, "") || it.file.name;
+    return base + ".jpg";
+  }
+
+  function updateRow(it) {
+    if (!it.el) return;
+    it.el.statusEl.textContent = statusLabel(it.status);
+    it.el.sizesEl.innerHTML = "";
+    const orig = document.createElement("span");
+    orig.textContent = fmtBytes(it.file.size);
+    it.el.sizesEl.appendChild(orig);
+    if (it.status === "done" && it.resultBlob) {
+      const arrow = document.createElement("span");
+      arrow.textContent = "→";
+      const news = document.createElement("span");
+      news.textContent = fmtBytes(it.resultBlob.size);
+      const dl = document.createElement("a");
+      dl.className = "btn small";
+      dl.href = it.resultUrl;
+      dl.download = outputName(it);
+      dl.textContent = "Download";
+      it.el.sizesEl.appendChild(arrow);
+      it.el.sizesEl.appendChild(news);
+      it.el.sizesEl.appendChild(dl);
+    }
+  }
+
+  function removeItem(id) {
+    const idx = items.findIndex((it) => it.id === id);
+    if (idx === -1) return;
+    const it = items[idx];
+    if (it.objectUrl) URL.revokeObjectURL(it.objectUrl);
+    if (it.resultUrl) URL.revokeObjectURL(it.resultUrl);
+    items.splice(idx, 1);
+    renderList();
+    removeResultCard(id);
+    updateSummary();
+    if (items.length === 0) {
+      editorSection.hidden = true;
+      fileNameEl.textContent = "";
+    }
+  }
+
+  // ---------- Result grid (full-size, draggable previews of the converted JPGs) ----------
+  function upsertResultCard(it) {
+    if (!it.resultUrl) return;
+    resultSection.hidden = false;
+    let card = resultGrid.querySelector(`[data-id="${it.id}"]`);
+    if (!card) {
+      card = document.createElement("div");
+      card.className = "result-card";
+      card.dataset.id = String(it.id);
+
+      const img = document.createElement("img");
+      img.alt = `Converted JPG: ${it.file.name}`;
+      img.draggable = true;
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "result-card-name";
+      nameEl.title = it.file.name;
+
+      const sizeEl = document.createElement("div");
+      sizeEl.className = "result-card-size";
+
+      const dl = document.createElement("a");
+      dl.className = "btn small";
+      dl.textContent = "Download";
+
+      card.appendChild(img);
+      card.appendChild(nameEl);
+      card.appendChild(sizeEl);
+      card.appendChild(dl);
+      resultGrid.appendChild(card);
+
+      card._refs = { img, nameEl, sizeEl, dl };
+    }
+    const { img, nameEl, sizeEl, dl } = card._refs;
+    img.src = it.resultUrl;
+    nameEl.textContent = outputName(it);
+    sizeEl.textContent = fmtBytes(it.resultBlob.size);
+    dl.href = it.resultUrl;
+    dl.download = outputName(it);
+  }
+
+  function removeResultCard(id) {
+    const card = resultGrid.querySelector(`[data-id="${id}"]`);
+    if (card) card.remove();
+    if (!resultGrid.children.length) resultSection.hidden = true;
+  }
+
+  function updateSummary() {
+    const doneCount = items.filter((it) => it.status === "done").length;
+    summaryLine.textContent =
+      `${items.length} image${items.length === 1 ? "" : "s"} loaded` +
+      (doneCount ? `, ${doneCount} converted.` : ".");
+    downloadAllBtn.hidden = doneCount === 0;
+  }
+
+  qualitySlider.addEventListener("input", () => { qualityValue.textContent = qualitySlider.value; });
+  bgColor.addEventListener("input", () => { bgColorLabel.textContent = bgColor.value; });
+
+  // ---------- Conversion ----------
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("Could not decode image"));
+      img.src = url;
+    });
+  }
+
+  async function convertOne(it, quality, background) {
+    const img = await loadImage(it.objectUrl);
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    // JPG has no alpha channel, so paint a solid background first -- otherwise
+    // transparent WebP pixels would default to black once flattened to JPG.
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Encoding failed"))), "image/jpeg", quality);
+    });
+  }
+
+  function setProgress(frac, text) {
+    progressFill.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%";
+    progressStatus.textContent = text;
+  }
+
+  convertBtn.addEventListener("click", async () => {
+    if (items.length === 0) return;
+    const quality = Math.max(0.1, Math.min(1, parseInt(qualitySlider.value, 10) / 100));
+    const background = bgColor.value;
+
+    convertBtn.disabled = true;
+    progressWrap.hidden = false;
+
+    let doneCount = 0;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      it.status = "converting";
+      updateRow(it);
+      setProgress(i / items.length, `Converting ${i + 1} / ${items.length}: ${it.file.name}`);
+      await new Promise((r) => setTimeout(r, 0));
+      try {
+        const blob = await convertOne(it, quality, background);
+        if (it.resultUrl) URL.revokeObjectURL(it.resultUrl);
+        it.resultBlob = blob;
+        it.resultUrl = URL.createObjectURL(blob);
+        it.status = "done";
+        doneCount++;
+        upsertResultCard(it);
+      } catch (err) {
+        console.error(err);
+        it.status = "error";
+      }
+      updateRow(it);
+    }
+
+    setProgress(1, `Done. Converted ${doneCount} / ${items.length} image${items.length === 1 ? "" : "s"}.`);
+    updateSummary();
+    convertBtn.disabled = false;
+    setTimeout(() => { progressWrap.hidden = true; }, 1200);
+  });
+
+  downloadAllBtn.addEventListener("click", async () => {
+    const doneItems = items.filter((it) => it.status === "done");
+    for (const it of doneItems) {
+      const a = document.createElement("a");
+      a.href = it.resultUrl;
+      a.download = outputName(it);
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  });
+})();
+</script>
+</body>
+</html>

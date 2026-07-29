@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Video to GIF</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  video{ width:100%; border-radius:8px; background:#000; display:block; margin-bottom:14px; max-height:360px; }
+
+  .timeline-track{
+    position:relative; height:36px; background:var(--track); border-radius:6px; margin:0 10px;
+    cursor:pointer; user-select:none;
+  }
+  .timeline-selection{
+    position:absolute; top:0; bottom:0; background:color-mix(in srgb, var(--accent) 35%, transparent);
+    border-radius:4px; pointer-events:none;
+  }
+  .timeline-playhead{
+    position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--danger); pointer-events:none;
+  }
+  .timeline-handle{
+    position:absolute; top:-6px; width:16px; height:48px; margin-left:-8px;
+    background:var(--accent); border:2px solid #fff; border-radius:5px; cursor:ew-resize;
+    box-shadow:0 1px 3px rgba(0,0,0,0.3);
+  }
+  .timeline-handle:focus{ outline:2px solid var(--danger); outline-offset:2px; }
+  .timeline-labels{
+    display:flex; justify-content:space-between; margin:10px 10px 0; font-size:0.82rem; color:var(--muted2);
+    font-variant-numeric:tabular-nums;
+  }
+  .timeline-actions{ display:flex; gap:8px; margin:14px 10px 0; flex-wrap:wrap; }
+
+  .trim-fields{ display:flex; gap:20px; margin:16px 10px 0; flex-wrap:wrap; align-items:flex-end; }
+  .trim-field{ display:flex; flex-direction:column; gap:6px; font-size:0.82rem; font-weight:600; color:var(--muted2); }
+  .trim-input-row{ display:flex; align-items:center; gap:4px; }
+  .trim-input-row input[type=number]{
+    width:80px; padding:7px 8px; border-radius:6px; border:1px solid var(--border);
+    background:var(--bg); color:var(--text); font-size:0.9rem; font-weight:400; font-variant-numeric:tabular-nums;
+  }
+  .step-hint{ margin:8px 10px 0; font-size:0.78rem; color:var(--muted2); }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#129520; Mike&rsquo;s Pitch Deck Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="video-to-gif.html" class="active">Video &rarr; GIF</a>
+      <a href="webp-to-jpg.html">WebP &rarr; JPG</a>
+      <a href="ai-photo-upscaler.html">AI Photo Upscaler <span class="badge-wip">WIP</span></a>
+      <a href="deck-generator.html">Deck Generator <span class="badge-wip">WIP</span></a>
+      <a href="pitch-builder.html">Pitch Builder <span class="badge-wip">WIP</span></a>
+    </nav>
+  </div>
+</header>
+<div class="app">
+  <header>
+    <h1>Video &rarr; GIF</h1>
+    <p class="subtitle">Trim a clip from a local video and export a GIF sized for Google Slides. Everything runs in your browser &mdash; nothing is uploaded.</p>
+  </header>
+
+  <section class="card dropzone" id="dropzone">
+    <input type="file" id="fileInput" accept="video/*" hidden>
+    <button class="btn primary" id="chooseFileBtn">Choose video file</button>
+    <p class="hint">or drag &amp; drop a video file here</p>
+    <span class="filename" id="fileName"></span>
+  </section>
+
+  <section class="card" id="editorSection" hidden>
+    <video id="video" preload="auto" playsinline></video>
+
+    <div class="timeline">
+      <div class="timeline-track" id="track">
+        <div class="timeline-selection" id="selection"></div>
+        <div class="timeline-playhead" id="playhead"></div>
+        <div class="timeline-handle" id="handleStart" tabindex="0" title="Drag to set clip start. Focus + arrow keys to nudge by one frame."></div>
+        <div class="timeline-handle" id="handleEnd" tabindex="0" title="Drag to set clip end. Focus + arrow keys to nudge by one frame."></div>
+      </div>
+      <div class="timeline-labels">
+        <span id="startLabel">0:00.0</span>
+        <span id="selDurationLabel">Selection: 0.0s</span>
+        <span id="endLabel">0:00.0</span>
+      </div>
+      <div class="timeline-actions">
+        <button class="btn small" id="playPauseBtn">Play</button>
+        <button class="btn small" id="prevFrameBtn" title="Step playhead back one frame">&#9664; Frame</button>
+        <button class="btn small" id="nextFrameBtn" title="Step playhead forward one frame">Frame &#9654;</button>
+        <button class="btn small" id="setStartBtn">Set start here</button>
+        <button class="btn small" id="setEndBtn">Set end here</button>
+        <button class="btn small" id="previewBtn">Preview selection</button>
+      </div>
+
+      <div class="trim-fields">
+        <label class="trim-field">
+          <span>Start (seconds)</span>
+          <div class="trim-input-row">
+            <button type="button" class="btn tiny" id="startNudgeBack" title="Back one frame">&minus;</button>
+            <input type="number" id="startTimeInput" step="0.001" min="0">
+            <button type="button" class="btn tiny" id="startNudgeFwd" title="Forward one frame">+</button>
+          </div>
+        </label>
+        <label class="trim-field">
+          <span>End (seconds)</span>
+          <div class="trim-input-row">
+            <button type="button" class="btn tiny" id="endNudgeBack" title="Back one frame">&minus;</button>
+            <input type="number" id="endTimeInput" step="0.001" min="0">
+            <button type="button" class="btn tiny" id="endNudgeFwd" title="Forward one frame">+</button>
+          </div>
+        </label>
+      </div>
+      <p class="step-hint" id="stepHint"></p>
+    </div>
+
+    <div class="controls-grid">
+      <label class="field">
+        <span>Frame rate</span>
+        <select id="fpsSelect">
+          <option value="5">5 fps</option>
+          <option value="8">8 fps</option>
+          <option value="10" selected>10 fps</option>
+          <option value="12">12 fps</option>
+          <option value="15">15 fps</option>
+          <option value="20">20 fps</option>
+          <option value="24">24 fps</option>
+          <option value="30">30 fps</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Output size</span>
+        <select id="sizeSelect">
+          <option value="original">Original resolution</option>
+          <option value="960">Large &mdash; 960px wide (Slides)</option>
+          <option value="640" selected>Medium &mdash; 640px wide</option>
+          <option value="480">Small &mdash; 480px wide</option>
+          <option value="320">Tiny &mdash; 320px wide</option>
+          <option value="custom">Custom width&hellip;</option>
+        </select>
+      </label>
+
+      <label class="field" id="customWidthField" hidden>
+        <span>Custom width (px)</span>
+        <input type="number" id="customWidth" min="16" max="1920" value="480">
+      </label>
+
+      <label class="field toggle-field">
+        <span>Keep under 50&nbsp;MB</span>
+        <span class="switch">
+          <input type="checkbox" id="limitToggle" checked>
+          <span class="slider"></span>
+        </span>
+      </label>
+    </div>
+
+    <div class="summary" id="summaryLine"></div>
+
+    <div class="action-row">
+      <button class="btn" id="estimateBtn">Estimate size</button>
+      <button class="btn primary large" id="generateBtn">Generate GIF</button>
+    </div>
+    <div class="estimate-result" id="estimateResult" hidden></div>
+
+    <div class="progress-wrap" id="progressWrap" hidden>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-status" id="progressStatus"></div>
+    </div>
+  </section>
+
+  <section class="card" id="resultSection" hidden>
+    <h2 style="margin-top:0;">Your GIF</h2>
+    <img id="resultImg" class="result-image" alt="Generated GIF preview">
+    <div class="result-meta" id="resultMeta"></div>
+    <a class="btn primary" id="downloadBtn" download="output.gif">Download GIF</a>
+  </section>
+</div>
+
+<script>
+window.Gifenc = (function(){
+  var exports = {};
+  var __defProp = Object.defineProperty;
+  var __markAsModule = (target) => __defProp(target, "__esModule", {value: true});
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, {get: all[name], enumerable: true});
+  };
+
+  // src/index.js
+  __markAsModule(exports);
+  __export(exports, {
+    GIFEncoder: () => GIFEncoder,
+    applyPalette: () => applyPalette,
+    default: () => src_default,
+    nearestColor: () => nearestColor,
+    nearestColorIndex: () => nearestColorIndex,
+    nearestColorIndexWithDistance: () => nearestColorIndexWithDistance,
+    prequantize: () => prequantize,
+    quantize: () => quantize,
+    snapColorsToPalette: () => snapColorsToPalette
+  });
+
+  // src/constants.js
+  var constants_default = {
+    signature: "GIF",
+    version: "89a",
+    trailer: 59,
+    extensionIntroducer: 33,
+    applicationExtensionLabel: 255,
+    graphicControlExtensionLabel: 249,
+    imageSeparator: 44,
+    signatureSize: 3,
+    versionSize: 3,
+    globalColorTableFlagMask: 128,
+    colorResolutionMask: 112,
+    sortFlagMask: 8,
+    globalColorTableSizeMask: 7,
+    applicationIdentifierSize: 8,
+    applicationAuthCodeSize: 3,
+    disposalMethodMask: 28,
+    userInputFlagMask: 2,
+    transparentColorFlagMask: 1,
+    localColorTableFlagMask: 128,
+    interlaceFlagMask: 64,
+    idSortFlagMask: 32,
+    localColorTableSizeMask: 7
+  };
+
+  // src/stream.js
+  function createStream(initialCapacity = 256) {
+    let cursor = 0;
+    let contents = new Uint8Array(initialCapacity);
+    return {
+      get buffer() {
+        return contents.buffer;
+      },
+      reset() {
+        cursor = 0;
+      },
+      bytesView() {
+        return contents.subarray(0, cursor);
+      },
+      bytes() {
+        return contents.slice(0, cursor);
+      },
+      writeByte(byte) {
+        expand(cursor + 1);
+        contents[cursor] = byte;
+        cursor++;
+      },
+      writeBytes(data, offset = 0, byteLength = data.length) {
+        expand(cursor + byteLength);
+        for (let i = 0; i < byteLength; i++) {
+          contents[cursor++] = data[i + offset];
+        }
+      },
+      writeBytesView(data, offset = 0, byteLength = data.byteLength) {
+        expand(cursor + byteLength);
+        contents.set(data.subarray(offset, offset + byteLength), cursor);
+        cursor += byteLength;
+      }
+    };
+    function expand(newCapacity) {
+      var prevCapacity = contents.length;
+      if (prevCapacity >= newCapacity)
+        return;
+      var CAPACITY_DOUBLING_MAX = 1024 * 1024;
+      newCapacity = Math.max(newCapacity, prevCapacity * (prevCapacity < CAPACITY_DOUBLING_MAX ? 2 : 1.125) >>> 0);
+      if (prevCapacity != 0)
+        newCapacity = Math.max(newCapacity, 256);
+      const oldContents = contents;
+      contents = new Uint8Array(newCapacity);
+      if (cursor > 0)
+        contents.set(oldContents.subarray(0, cursor), 0);
+    }
+  }
+
+  // src/lzwEncode.js
+  var BITS = 12;
+  var DEFAULT_HSIZE = 5003;
+  var MASKS = [
+    0, 1, 3, 7, 15, 31, 63, 127, 255, 511, 1023, 2047, 4095, 8191, 16383, 32767, 65535
+  ];
+  function lzwEncode(width, height, pixels, colorDepth, outStream = createStream(512), accum = new Uint8Array(256), htab = new Int32Array(DEFAULT_HSIZE), codetab = new Int32Array(DEFAULT_HSIZE)) {
+    const hsize = htab.length;
+    const initCodeSize = Math.max(2, colorDepth);
+    accum.fill(0);
+    codetab.fill(0);
+    htab.fill(-1);
+    let cur_accum = 0;
+    let cur_bits = 0;
+    const init_bits = initCodeSize + 1;
+    const g_init_bits = init_bits;
+    let clear_flg = false;
+    let n_bits = g_init_bits;
+    let maxcode = (1 << n_bits) - 1;
+    const ClearCode = 1 << init_bits - 1;
+    const EOFCode = ClearCode + 1;
+    let free_ent = ClearCode + 2;
+    let a_count = 0;
+    let ent = pixels[0];
+    let hshift = 0;
+    for (let fcode = hsize; fcode < 65536; fcode *= 2) {
+      ++hshift;
+    }
+    hshift = 8 - hshift;
+    outStream.writeByte(initCodeSize);
+    output(ClearCode);
+    const length = pixels.length;
+    for (let idx = 1; idx < length; idx++) {
+      next_block: {
+        const c = pixels[idx];
+        const fcode = (c << BITS) + ent;
+        let i = c << hshift ^ ent;
+        if (htab[i] === fcode) {
+          ent = codetab[i];
+          break next_block;
+        }
+        const disp = i === 0 ? 1 : hsize - i;
+        while (htab[i] >= 0) {
+          i -= disp;
+          if (i < 0)
+            i += hsize;
+          if (htab[i] === fcode) {
+            ent = codetab[i];
+            break next_block;
+          }
+        }
+        output(ent);
+        ent = c;
+        if (free_ent < 1 << BITS) {
+          codetab[i] = free_ent++;
+          htab[i] = fcode;
+        } else {
+          htab.fill(-1);
+          free_ent = ClearCode + 2;
+          clear_flg = true;
+          output(ClearCode);
+        }
+      }
+    }
+    output(ent);
+    output(EOFCode);
+    outStream.writeByte(0);
+    return outStream.bytesView();
+    function output(code) {
+      cur_accum &= MASKS[cur_bits];
+      if (cur_bits > 0)
+        cur_accum |= code << cur_bits;
+      else
+        cur_accum = code;
+      cur_bits += n_bits;
+      while (cur_bits >= 8) {
+        accum[a_count++] = cur_accum & 255;
+        if (a_count >= 254) {
+          outStream.writeByte(a_count);
+          outStream.writeBytesView(accum, 0, a_count);
+          a_count = 0;
+        }
+        cur_accum >>= 8;
+        cur_bits -= 8;
+      }
+      if (free_ent > maxcode || clear_flg) {
+        if (clear_flg) {
+          n_bits = g_init_bits;
+          maxcode = (1 << n_bits) - 1;
+          clear_flg = false;
+        } else {
+          ++n_bits;
+          maxcode = n_bits === BITS ? 1 << n_bits : (1 << n_bits) - 1;
+        }
+      }
+      if (code == EOFCode) {
+        while (cur_bits > 0) {
+          accum[a_count++] = cur_accum & 255;
+          if (a_count >= 254) {
+            outStream.writeByte(a_count);
+            outStream.writeBytesView(accum, 0, a_count);
+            a_count = 0;
+          }
+          cur_accum >>= 8;
+          cur_bits -= 8;
+        }
+        if (a_count > 0) {
+          outStream.writeByte(a_count);
+          outStream.writeBytesView(accum, 0, a_count);
+          a_count = 0;
+        }
+      }
+    }
+  }
+  var lzwEncode_default = lzwEncode;
+
+  // src/rgb-packing.js
+  function rgb888_to_rgb565(r, g, b) {
+    return r << 8 & 63488 | g << 2 & 992 | b >> 3;
+  }
+  function rgba8888_to_rgba4444(r, g, b, a) {
+    return r >> 4 | g & 240 | (b & 240) << 4 | (a & 240) << 8;
+  }
+  function rgb888_to_rgb444(r, g, b) {
+    return r >> 4 << 8 | g & 240 | b >> 4;
+  }
+
+  // src/pnnquant2.js
+  function clamp(value, min, max) {
+    return value < min ? min : value > max ? max : value;
+  }
+  function sqr(value) {
+    return value * value;
+  }
+  function find_nn(bins, idx, hasAlpha) {
+    var nn = 0;
+    var err = 1e100;
+    const bin1 = bins[idx];
+    const n1 = bin1.cnt;
+    const wa = bin1.ac;
+    const wr = bin1.rc;
+    const wg = bin1.gc;
+    const wb = bin1.bc;
+    for (var i = bin1.fw; i != 0; i = bins[i].fw) {
+      const bin = bins[i];
+      const n2 = bin.cnt;
+      const nerr2 = n1 * n2 / (n1 + n2);
+      if (nerr2 >= err)
+        continue;
+      var nerr = 0;
+      if (hasAlpha) {
+        nerr += nerr2 * sqr(bin.ac - wa);
+        if (nerr >= err)
+          continue;
+      }
+      nerr += nerr2 * sqr(bin.rc - wr);
+      if (nerr >= err)
+        continue;
+      nerr += nerr2 * sqr(bin.gc - wg);
+      if (nerr >= err)
+        continue;
+      nerr += nerr2 * sqr(bin.bc - wb);
+      if (nerr >= err)
+        continue;
+      err = nerr;
+      nn = i;
+    }
+    bin1.err = err;
+    bin1.nn = nn;
+  }
+  function create_bin() {
+    return { ac: 0, rc: 0, gc: 0, bc: 0, cnt: 0, nn: 0, fw: 0, bk: 0, tm: 0, mtm: 0, err: 0 };
+  }
+  function create_bin_list(data, format) {
+    const bincount = format === "rgb444" ? 4096 : 65536;
+    const bins = new Array(bincount);
+    const size = data.length;
+    if (format === "rgba4444") {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const a = color >> 24 & 255;
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgba8888_to_rgba4444(r, g, b, a);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r; bin.gc += g; bin.bc += b; bin.ac += a; bin.cnt++;
+      }
+    } else if (format === "rgb444") {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgb888_to_rgb444(r, g, b);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r; bin.gc += g; bin.bc += b; bin.cnt++;
+      }
+    } else {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgb888_to_rgb565(r, g, b);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r; bin.gc += g; bin.bc += b; bin.cnt++;
+      }
+    }
+    return bins;
+  }
+  function quantize(rgba, maxColors, opts = {}) {
+    const { format = "rgb565", clearAlpha = true, clearAlphaColor = 0, clearAlphaThreshold = 0, oneBitAlpha = false } = opts;
+    if (!rgba || !rgba.buffer) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    if (!(rgba instanceof Uint8Array) && !(rgba instanceof Uint8ClampedArray)) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    const data = new Uint32Array(rgba.buffer);
+    let useSqrt = opts.useSqrt !== false;
+    const hasAlpha = format === "rgba4444";
+    const bins = create_bin_list(data, format);
+    const bincount = bins.length;
+    const bincountMinusOne = bincount - 1;
+    const heap = new Uint32Array(bincount + 1);
+    var maxbins = 0;
+    for (var i = 0; i < bincount; ++i) {
+      const bin = bins[i];
+      if (bin != null) {
+        var d = 1 / bin.cnt;
+        if (hasAlpha) bin.ac *= d;
+        bin.rc *= d; bin.gc *= d; bin.bc *= d;
+        bins[maxbins++] = bin;
+      }
+    }
+    if (sqr(maxColors) / maxbins < 0.022) {
+      useSqrt = false;
+    }
+    var i = 0;
+    for (; i < maxbins - 1; ++i) {
+      bins[i].fw = i + 1;
+      bins[i + 1].bk = i;
+      if (useSqrt) bins[i].cnt = Math.sqrt(bins[i].cnt);
+    }
+    if (useSqrt) bins[i].cnt = Math.sqrt(bins[i].cnt);
+    var h, l, l2;
+    for (i = 0; i < maxbins; ++i) {
+      find_nn(bins, i, false);
+      var err = bins[i].err;
+      for (l = ++heap[0]; l > 1; l = l2) {
+        l2 = l >> 1;
+        if (bins[h = heap[l2]].err <= err) break;
+        heap[l] = h;
+      }
+      heap[l] = i;
+    }
+    var extbins = maxbins - maxColors;
+    for (i = 0; i < extbins; ) {
+      var tb;
+      for (; ; ) {
+        var b1 = heap[1];
+        tb = bins[b1];
+        if (tb.tm >= tb.mtm && bins[tb.nn].mtm <= tb.tm) break;
+        if (tb.mtm == bincountMinusOne) b1 = heap[1] = heap[heap[0]--];
+        else { find_nn(bins, b1, false); tb.tm = i; }
+        var err = bins[b1].err;
+        for (l = 1; (l2 = l + l) <= heap[0]; l = l2) {
+          if (l2 < heap[0] && bins[heap[l2]].err > bins[heap[l2 + 1]].err) l2++;
+          if (err <= bins[h = heap[l2]].err) break;
+          heap[l] = h;
+        }
+        heap[l] = b1;
+      }
+      var nb = bins[tb.nn];
+      var n1 = tb.cnt;
+      var n2 = nb.cnt;
+      var d = 1 / (n1 + n2);
+      if (hasAlpha) tb.ac = d * (n1 * tb.ac + n2 * nb.ac);
+      tb.rc = d * (n1 * tb.rc + n2 * nb.rc);
+      tb.gc = d * (n1 * tb.gc + n2 * nb.gc);
+      tb.bc = d * (n1 * tb.bc + n2 * nb.bc);
+      tb.cnt += nb.cnt;
+      tb.mtm = ++i;
+      bins[nb.bk].fw = nb.fw;
+      bins[nb.fw].bk = nb.bk;
+      nb.mtm = bincountMinusOne;
+    }
+    let palette = [];
+    var k = 0;
+    for (i = 0; ; ++k) {
+      let r = clamp(Math.round(bins[i].rc), 0, 255);
+      let g = clamp(Math.round(bins[i].gc), 0, 255);
+      let b = clamp(Math.round(bins[i].bc), 0, 255);
+      let a = 255;
+      if (hasAlpha) {
+        a = clamp(Math.round(bins[i].ac), 0, 255);
+        if (oneBitAlpha) {
+          const threshold = typeof oneBitAlpha === "number" ? oneBitAlpha : 127;
+          a = a <= threshold ? 0 : 255;
+        }
+        if (clearAlpha && a <= clearAlphaThreshold) { r = g = b = clearAlphaColor; a = 0; }
+      }
+      const color = hasAlpha ? [r, g, b, a] : [r, g, b];
+      const exists = existsInPalette(palette, color);
+      if (!exists) palette.push(color);
+      if ((i = bins[i].fw) == 0) break;
+    }
+    return palette;
+  }
+  function existsInPalette(palette, color) {
+    for (let i = 0; i < palette.length; i++) {
+      const p = palette[i];
+      let matchesRGB = p[0] === color[0] && p[1] === color[1] && p[2] === color[2];
+      let matchesAlpha = p.length >= 4 && color.length >= 4 ? p[3] === color[3] : true;
+      if (matchesRGB && matchesAlpha) return true;
+    }
+    return false;
+  }
+
+  // src/color.js
+  function euclideanDistanceSquared(a, b) {
+    var sum = 0; var n;
+    for (n = 0; n < a.length; n++) { const dx = a[n] - b[n]; sum += dx * dx; }
+    return sum;
+  }
+
+  // src/palettize.js
+  function roundStep(byte, step) { return step > 1 ? Math.round(byte / step) * step : byte; }
+  function prequantize(rgba, {roundRGB = 5, roundAlpha = 10, oneBitAlpha = null} = {}) {
+    const data = new Uint32Array(rgba.buffer);
+    for (let i = 0; i < data.length; i++) {
+      const color = data[i];
+      let a = color >> 24 & 255;
+      let b = color >> 16 & 255;
+      let g = color >> 8 & 255;
+      let r = color & 255;
+      a = roundStep(a, roundAlpha);
+      if (oneBitAlpha) {
+        const threshold = typeof oneBitAlpha === "number" ? oneBitAlpha : 127;
+        a = a <= threshold ? 0 : 255;
+      }
+      r = roundStep(r, roundRGB); g = roundStep(g, roundRGB); b = roundStep(b, roundRGB);
+      data[i] = a << 24 | b << 16 | g << 8 | r << 0;
+    }
+  }
+  function applyPalette(rgba, palette, format = "rgb565") {
+    if (!rgba || !rgba.buffer) throw new Error("quantize() expected RGBA Uint8Array data");
+    if (!(rgba instanceof Uint8Array) && !(rgba instanceof Uint8ClampedArray)) throw new Error("quantize() expected RGBA Uint8Array data");
+    if (palette.length > 256) throw new Error("applyPalette() only works with 256 colors or less");
+    const data = new Uint32Array(rgba.buffer);
+    const length = data.length;
+    const bincount = format === "rgb444" ? 4096 : 65536;
+    const index = new Uint8Array(length);
+    const cache = new Array(bincount);
+    const hasAlpha = format === "rgba4444";
+    if (format === "rgba4444") {
+      for (let i = 0; i < length; i++) {
+        const color = data[i];
+        const a = color >> 24 & 255; const b = color >> 16 & 255; const g = color >> 8 & 255; const r = color & 255;
+        const key = rgba8888_to_rgba4444(r, g, b, a);
+        const idx = key in cache ? cache[key] : cache[key] = nearestColorIndexRGBA(r, g, b, a, palette);
+        index[i] = idx;
+      }
+    } else {
+      const rgb888_to_key = format === "rgb444" ? rgb888_to_rgb444 : rgb888_to_rgb565;
+      for (let i = 0; i < length; i++) {
+        const color = data[i];
+        const b = color >> 16 & 255; const g = color >> 8 & 255; const r = color & 255;
+        const key = rgb888_to_key(r, g, b);
+        const idx = key in cache ? cache[key] : cache[key] = nearestColorIndexRGB(r, g, b, palette);
+        index[i] = idx;
+      }
+    }
+    return index;
+  }
+  function nearestColorIndexRGBA(r, g, b, a, palette) {
+    let k = 0; let mindist = 1e100;
+    for (let i = 0; i < palette.length; i++) {
+      const px2 = palette[i]; const a2 = px2[3];
+      let curdist = sqr2(a2 - a); if (curdist > mindist) continue;
+      const r2 = px2[0]; curdist += sqr2(r2 - r); if (curdist > mindist) continue;
+      const g2 = px2[1]; curdist += sqr2(g2 - g); if (curdist > mindist) continue;
+      const b2 = px2[2]; curdist += sqr2(b2 - b); if (curdist > mindist) continue;
+      mindist = curdist; k = i;
+    }
+    return k;
+  }
+  function nearestColorIndexRGB(r, g, b, palette) {
+    let k = 0; let mindist = 1e100;
+    for (let i = 0; i < palette.length; i++) {
+      const px2 = palette[i];
+      const r2 = px2[0]; let curdist = sqr2(r2 - r); if (curdist > mindist) continue;
+      const g2 = px2[1]; curdist += sqr2(g2 - g); if (curdist > mindist) continue;
+      const b2 = px2[2]; curdist += sqr2(b2 - b); if (curdist > mindist) continue;
+      mindist = curdist; k = i;
+    }
+    return k;
+  }
+  function snapColorsToPalette(palette, knownColors, threshold = 5) {
+    if (!palette.length || !knownColors.length) return;
+    const paletteRGB = palette.map((p) => p.slice(0, 3));
+    const thresholdSq = threshold * threshold;
+    const dim = palette[0].length;
+    for (let i = 0; i < knownColors.length; i++) {
+      let color = knownColors[i];
+      if (color.length < dim) color = [color[0], color[1], color[2], 255];
+      else if (color.length > dim) color = color.slice(0, 3);
+      else color = color.slice();
+      const r = nearestColorIndexWithDistance(paletteRGB, color.slice(0, 3), euclideanDistanceSquared);
+      const idx = r[0]; const distanceSq = r[1];
+      if (distanceSq > 0 && distanceSq <= thresholdSq) palette[idx] = color;
+    }
+  }
+  function sqr2(a) { return a * a; }
+  function nearestColorIndex(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    let minDist = Infinity; let minDistIndex = -1;
+    for (let j = 0; j < colors.length; j++) {
+      const paletteColor = colors[j]; const dist = distanceFn(pixel, paletteColor);
+      if (dist < minDist) { minDist = dist; minDistIndex = j; }
+    }
+    return minDistIndex;
+  }
+  function nearestColorIndexWithDistance(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    let minDist = Infinity; let minDistIndex = -1;
+    for (let j = 0; j < colors.length; j++) {
+      const paletteColor = colors[j]; const dist = distanceFn(pixel, paletteColor);
+      if (dist < minDist) { minDist = dist; minDistIndex = j; }
+    }
+    return [minDistIndex, minDist];
+  }
+  function nearestColor(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    return colors[nearestColorIndex(colors, pixel, distanceFn)];
+  }
+
+  // src/index.js
+  function GIFEncoder(opt = {}) {
+    const {initialCapacity = 4096, auto = true} = opt;
+    const stream = createStream(initialCapacity);
+    const HSIZE = 5003;
+    const accum = new Uint8Array(256);
+    const htab = new Int32Array(HSIZE);
+    const codetab = new Int32Array(HSIZE);
+    let hasInit = false;
+    return {
+      reset() { stream.reset(); hasInit = false; },
+      finish() { stream.writeByte(constants_default.trailer); },
+      bytes() { return stream.bytes(); },
+      bytesView() { return stream.bytesView(); },
+      get buffer() { return stream.buffer; },
+      get stream() { return stream; },
+      writeHeader,
+      writeFrame(index, width, height, opts = {}) {
+        const { transparent = false, transparentIndex = 0, delay = 0, palette = null, repeat = 0, colorDepth = 8, dispose = -1 } = opts;
+        let first = false;
+        if (auto) {
+          if (!hasInit) { first = true; writeHeader(); hasInit = true; }
+        } else {
+          first = Boolean(opts.first);
+        }
+        width = Math.max(0, Math.floor(width));
+        height = Math.max(0, Math.floor(height));
+        if (first) {
+          if (!palette) throw new Error("First frame must include a { palette } option");
+          encodeLogicalScreenDescriptor(stream, width, height, palette, colorDepth);
+          encodeColorTable(stream, palette);
+          if (repeat >= 0) encodeNetscapeExt(stream, repeat);
+        }
+        const delayTime = Math.round(delay / 10);
+        encodeGraphicControlExt(stream, dispose, delayTime, transparent, transparentIndex);
+        const useLocalColorTable = Boolean(palette) && !first;
+        encodeImageDescriptor(stream, width, height, useLocalColorTable ? palette : null);
+        if (useLocalColorTable) encodeColorTable(stream, palette);
+        encodePixels(stream, index, width, height, colorDepth, accum, htab, codetab);
+      }
+    };
+    function writeHeader() { writeUTFBytes(stream, "GIF89a"); }
+  }
+  function encodeGraphicControlExt(stream, dispose, delay, transparent, transparentIndex) {
+    stream.writeByte(33); stream.writeByte(249); stream.writeByte(4);
+    if (transparentIndex < 0) { transparentIndex = 0; transparent = false; }
+    var transp, disp;
+    if (!transparent) { transp = 0; disp = 0; } else { transp = 1; disp = 2; }
+    if (dispose >= 0) disp = dispose & 7;
+    disp <<= 2;
+    const userInput = 0;
+    stream.writeByte(0 | disp | userInput | transp);
+    writeUInt16(stream, delay);
+    stream.writeByte(transparentIndex || 0);
+    stream.writeByte(0);
+  }
+  function encodeLogicalScreenDescriptor(stream, width, height, palette, colorDepth = 8) {
+    const globalColorTableFlag = 1; const sortFlag = 0;
+    const globalColorTableSize = colorTableSize(palette.length) - 1;
+    const fields = globalColorTableFlag << 7 | colorDepth - 1 << 4 | sortFlag << 3 | globalColorTableSize;
+    const backgroundColorIndex = 0; const pixelAspectRatio = 0;
+    writeUInt16(stream, width); writeUInt16(stream, height);
+    stream.writeBytes([fields, backgroundColorIndex, pixelAspectRatio]);
+  }
+  function encodeNetscapeExt(stream, repeat) {
+    stream.writeByte(33); stream.writeByte(255); stream.writeByte(11);
+    writeUTFBytes(stream, "NETSCAPE2.0");
+    stream.writeByte(3); stream.writeByte(1);
+    writeUInt16(stream, repeat);
+    stream.writeByte(0);
+  }
+  function encodeColorTable(stream, palette) {
+    const colorTableLength = 1 << colorTableSize(palette.length);
+    for (let i = 0; i < colorTableLength; i++) {
+      let color = [0, 0, 0];
+      if (i < palette.length) color = palette[i];
+      stream.writeByte(color[0]); stream.writeByte(color[1]); stream.writeByte(color[2]);
+    }
+  }
+  function encodeImageDescriptor(stream, width, height, localPalette) {
+    stream.writeByte(44);
+    writeUInt16(stream, 0); writeUInt16(stream, 0);
+    writeUInt16(stream, width); writeUInt16(stream, height);
+    if (localPalette) {
+      const interlace = 0; const sorted = 0;
+      const palSize = colorTableSize(localPalette.length) - 1;
+      stream.writeByte(128 | interlace | sorted | 0 | palSize);
+    } else {
+      stream.writeByte(0);
+    }
+  }
+  function encodePixels(stream, index, width, height, colorDepth = 8, accum, htab, codetab) {
+    lzwEncode_default(width, height, index, colorDepth, stream, accum, htab, codetab);
+  }
+  function writeUInt16(stream, short) { stream.writeByte(short & 255); stream.writeByte(short >> 8 & 255); }
+  function writeUTFBytes(stream, text) { for (var i = 0; i < text.length; i++) stream.writeByte(text.charCodeAt(i)); }
+  function colorTableSize(length) { return Math.max(Math.ceil(Math.log2(length)), 1); }
+  var src_default = GIFEncoder;
+
+  return exports;
+})();
+</script>
+
+<script>
+(function(){
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+
+  const fileInput = $("fileInput"), chooseFileBtn = $("chooseFileBtn"), fileName = $("fileName");
+  const dropzone = $("dropzone"), editorSection = $("editorSection");
+  const video = $("video");
+  const track = $("track"), selectionEl = $("selection"), playheadEl = $("playhead");
+  const handleStart = $("handleStart"), handleEnd = $("handleEnd");
+  const startLabel = $("startLabel"), endLabel = $("endLabel"), selDurationLabel = $("selDurationLabel");
+  const playPauseBtn = $("playPauseBtn"), setStartBtn = $("setStartBtn"), setEndBtn = $("setEndBtn"), previewBtn = $("previewBtn");
+  const prevFrameBtn = $("prevFrameBtn"), nextFrameBtn = $("nextFrameBtn");
+  const startTimeInput = $("startTimeInput"), endTimeInput = $("endTimeInput");
+  const startNudgeBack = $("startNudgeBack"), startNudgeFwd = $("startNudgeFwd");
+  const endNudgeBack = $("endNudgeBack"), endNudgeFwd = $("endNudgeFwd");
+  const stepHint = $("stepHint");
+  const fpsSelect = $("fpsSelect"), sizeSelect = $("sizeSelect"), customWidthField = $("customWidthField"), customWidth = $("customWidth");
+  const limitToggle = $("limitToggle");
+  const summaryLine = $("summaryLine");
+  const estimateBtn = $("estimateBtn"), estimateResult = $("estimateResult");
+  const generateBtn = $("generateBtn");
+  const progressWrap = $("progressWrap"), progressFill = $("progressFill"), progressStatus = $("progressStatus");
+  const resultSection = $("resultSection"), resultImg = $("resultImg"), resultMeta = $("resultMeta"), downloadBtn = $("downloadBtn");
+
+  const MAX_BYTES = 50 * 1024 * 1024;
+  const MAX_FRAMES = 600;
+
+  let selStart = 0, selEnd = 3, videoDuration = 0;
+  let draggingHandle = null;
+  let currentObjectUrl = null, currentResultUrl = null, baseFileName = "output";
+
+  function fmtTime(t) {
+    if (!isFinite(t)) return "0:00.0";
+    const m = Math.floor(t / 60);
+    const s = (t - m * 60).toFixed(1).padStart(4, "0");
+    return `${m}:${s}`;
+  }
+
+  // ---------- File loading ----------
+  chooseFileBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
+  });
+  ["dragover"].forEach(evt => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach(evt => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+  dropzone.addEventListener("drop", (e) => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+
+  function loadFile(file) {
+    if (!file.type.startsWith("video/")) {
+      alert("Please choose a video file.");
+      return;
+    }
+    if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+    currentObjectUrl = URL.createObjectURL(file);
+    baseFileName = file.name.replace(/\.[^/.]+$/, "") || "output";
+    fileName.textContent = file.name;
+    video.src = currentObjectUrl;
+    resultSection.hidden = true;
+    editorSection.hidden = true;
+  }
+
+  video.addEventListener("loadedmetadata", () => {
+    videoDuration = video.duration;
+    selStart = 0;
+    selEnd = Math.min(videoDuration, 3);
+    editorSection.hidden = false;
+    layoutHandles();
+    updateLabels();
+    updateSizeOptionLabels();
+    updateSummary();
+  });
+
+  const SIZE_PRESET_NAMES = { "960": "Large", "640": "Medium", "480": "Small", "320": "Tiny" };
+  function updateSizeOptionLabels() {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return;
+    sizeSelect.querySelectorAll("option").forEach((opt) => {
+      if (opt.value === "custom") return;
+      let w = opt.value === "original" ? vw : Math.min(parseInt(opt.value, 10), vw);
+      w = Math.max(2, w - (w % 2));
+      let h = Math.round(vh * (w / vw));
+      h = Math.max(2, h - (h % 2));
+      if (opt.value === "original") {
+        opt.textContent = `Original size — ${vw}×${vh}`;
+      } else {
+        const name = SIZE_PRESET_NAMES[opt.value] || opt.value;
+        const note = opt.value === "960" ? " (Slides)" : "";
+        opt.textContent = `${name} — ${w}×${h}${note}`;
+      }
+    });
+  }
+
+  video.addEventListener("timeupdate", () => {
+    if (videoDuration > 0) {
+      const pct = (video.currentTime / videoDuration) * 100;
+      playheadEl.style.left = pct + "%";
+    }
+  });
+  video.addEventListener("play", () => playPauseBtn.textContent = "Pause");
+  video.addEventListener("pause", () => playPauseBtn.textContent = "Play");
+  playPauseBtn.addEventListener("click", () => { video.paused ? video.play() : video.pause(); });
+
+  // ---------- Timeline handles ----------
+  function timeToPct(t) { return videoDuration > 0 ? (t / videoDuration) * 100 : 0; }
+  function pctToTime(pct) { return (pct / 100) * videoDuration; }
+
+  function frameStep() {
+    const fps = parseInt(fpsSelect.value, 10) || 10;
+    return 1 / fps;
+  }
+
+  function updateStepHint() {
+    const fps = parseInt(fpsSelect.value, 10) || 10;
+    stepHint.textContent = `Step size: ${(1 / fps).toFixed(3)}s (one frame at ${fps} fps) — use the − / + buttons, focus a handle and use arrow keys, or type an exact time.`;
+  }
+
+  function layoutHandles() {
+    handleStart.style.left = timeToPct(selStart) + "%";
+    handleEnd.style.left = timeToPct(selEnd) + "%";
+    selectionEl.style.left = timeToPct(selStart) + "%";
+    selectionEl.style.width = (timeToPct(selEnd) - timeToPct(selStart)) + "%";
+  }
+
+  function updateLabels() {
+    startLabel.textContent = fmtTime(selStart);
+    endLabel.textContent = fmtTime(selEnd);
+    selDurationLabel.textContent = `Selection: ${(selEnd - selStart).toFixed(2)}s`;
+    if (document.activeElement !== startTimeInput) startTimeInput.value = selStart.toFixed(3);
+    if (document.activeElement !== endTimeInput) endTimeInput.value = selEnd.toFixed(3);
+  }
+
+  function updatePlayheadUI() {
+    if (videoDuration > 0) playheadEl.style.left = timeToPct(video.currentTime) + "%";
+  }
+
+  // Commit a new start/end time: clamps to a valid range (at least one frame
+  // away from the other handle), updates the UI, and previews by seeking the
+  // video there unless skipSeek is set (e.g. the video is already at that time).
+  function setSelStart(t, { skipSeek = false } = {}) {
+    selStart = Math.max(0, Math.min(t, selEnd - frameStep()));
+    layoutHandles(); updateLabels(); updateSummary();
+    if (!skipSeek) video.currentTime = selStart;
+  }
+  function setSelEnd(t, { skipSeek = false } = {}) {
+    selEnd = Math.min(videoDuration, Math.max(t, selStart + frameStep()));
+    layoutHandles(); updateLabels(); updateSummary();
+    if (!skipSeek) video.currentTime = selEnd;
+  }
+
+  function clientXToTime(clientX) {
+    const rect = track.getBoundingClientRect();
+    let pct = ((clientX - rect.left) / rect.width) * 100;
+    pct = Math.max(0, Math.min(100, pct));
+    return pctToTime(pct);
+  }
+
+  function startDrag(handle, el) {
+    draggingHandle = handle;
+    el.focus();
+  }
+  handleStart.addEventListener("pointerdown", (e) => { e.stopPropagation(); startDrag("start", handleStart); });
+  handleEnd.addEventListener("pointerdown", (e) => { e.stopPropagation(); startDrag("end", handleEnd); });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!draggingHandle) return;
+    const t = clientXToTime(e.clientX);
+    if (draggingHandle === "start") setSelStart(t);
+    else setSelEnd(t);
+  });
+  window.addEventListener("pointerup", () => { draggingHandle = null; });
+
+  track.addEventListener("click", (e) => {
+    if (draggingHandle) return;
+    if (e.target === handleStart || e.target === handleEnd) return;
+    const t = clientXToTime(e.clientX);
+    video.currentTime = t;
+    updatePlayheadUI();
+  });
+
+  // Arrow-key nudging: when a trim handle has focus, Left/Right (Shift = 10
+  // frames) nudge that handle by whole frames; otherwise they step the
+  // playhead, for frame-accurate scrubbing before committing a handle.
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const activeTag = document.activeElement && document.activeElement.tagName;
+    if (activeTag === "INPUT" || activeTag === "SELECT" || activeTag === "TEXTAREA") return;
+    if (videoDuration <= 0) return;
+    e.preventDefault();
+    const step = frameStep() * (e.shiftKey ? 10 : 1);
+    const dir = e.key === "ArrowLeft" ? -1 : 1;
+    if (document.activeElement === handleStart) {
+      setSelStart(selStart + dir * step);
+    } else if (document.activeElement === handleEnd) {
+      setSelEnd(selEnd + dir * step);
+    } else {
+      video.currentTime = Math.max(0, Math.min(videoDuration, video.currentTime + dir * step));
+      updatePlayheadUI();
+    }
+  });
+
+  setStartBtn.addEventListener("click", () => setSelStart(video.currentTime, { skipSeek: true }));
+  setEndBtn.addEventListener("click", () => setSelEnd(video.currentTime, { skipSeek: true }));
+
+  prevFrameBtn.addEventListener("click", () => {
+    video.pause();
+    video.currentTime = Math.max(0, video.currentTime - frameStep());
+    updatePlayheadUI();
+  });
+  nextFrameBtn.addEventListener("click", () => {
+    video.pause();
+    video.currentTime = Math.min(videoDuration, video.currentTime + frameStep());
+    updatePlayheadUI();
+  });
+
+  startNudgeBack.addEventListener("click", () => setSelStart(selStart - frameStep()));
+  startNudgeFwd.addEventListener("click", () => setSelStart(selStart + frameStep()));
+  endNudgeBack.addEventListener("click", () => setSelEnd(selEnd - frameStep()));
+  endNudgeFwd.addEventListener("click", () => setSelEnd(selEnd + frameStep()));
+
+  startTimeInput.addEventListener("change", () => {
+    const v = parseFloat(startTimeInput.value);
+    if (!isNaN(v)) setSelStart(v);
+  });
+  endTimeInput.addEventListener("change", () => {
+    const v = parseFloat(endTimeInput.value);
+    if (!isNaN(v)) setSelEnd(v);
+  });
+
+  let previewHandler = null;
+  previewBtn.addEventListener("click", () => {
+    if (previewHandler) { video.removeEventListener("timeupdate", previewHandler); previewHandler = null; }
+    video.currentTime = selStart;
+    video.play();
+    previewHandler = () => {
+      if (video.currentTime >= selEnd) {
+        video.pause();
+        video.removeEventListener("timeupdate", previewHandler);
+        previewHandler = null;
+      }
+    };
+    video.addEventListener("timeupdate", previewHandler);
+  });
+
+  // ---------- Controls ----------
+  sizeSelect.addEventListener("change", () => {
+    customWidthField.hidden = sizeSelect.value !== "custom";
+    updateSummary();
+  });
+  fpsSelect.addEventListener("change", () => { updateStepHint(); updateSummary(); });
+  customWidth.addEventListener("input", updateSummary);
+  limitToggle.addEventListener("change", updateSummary);
+  updateStepHint();
+
+  function computeOutputSize() {
+    const vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+    if (sizeSelect.value === "original") {
+      return { width: vw, height: vh };
+    }
+    let w;
+    if (sizeSelect.value === "custom") w = Math.max(16, parseInt(customWidth.value, 10) || vw);
+    else {
+      w = parseInt(sizeSelect.value, 10);
+      w = Math.min(w, vw);
+    }
+    w = Math.max(2, w - (w % 2));
+    let h = Math.round(vh * (w / vw));
+    h = Math.max(2, h - (h % 2));
+    return { width: w, height: h };
+  }
+
+  function updateSummary() {
+    const fps = parseInt(fpsSelect.value, 10);
+    const dur = Math.max(0, selEnd - selStart);
+    const frameCount = Math.max(1, Math.ceil(dur * fps));
+    const { width, height } = computeOutputSize();
+    let html = `<strong>${dur.toFixed(1)}s</strong> clip &rarr; <strong>${frameCount}</strong> frames at <strong>${width}&times;${height}</strong>, ${fps} fps.`;
+    if (limitToggle.checked) html += ` Will auto-shrink size/frame-rate if needed to stay under 50&nbsp;MB.`;
+    summaryLine.className = "summary";
+    if (frameCount > MAX_FRAMES) {
+      html += ` <br><span style="color:var(--danger)">Too many frames (max ${MAX_FRAMES}) &mdash; shorten the clip or lower the frame rate.</span>`;
+      summaryLine.classList.add("warn");
+    }
+    summaryLine.innerHTML = html;
+  }
+
+  // ---------- Frame capture ----------
+  function seekTo(vid, time) {
+    return new Promise((resolve) => {
+      const target = Math.min(vid.duration || time, Math.max(0, time));
+      if (Math.abs(vid.currentTime - target) < 0.003) { resolve(); return; }
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        vid.removeEventListener("seeked", onSeeked);
+        clearTimeout(timer);
+        resolve();
+      };
+      const onSeeked = () => finish();
+      vid.addEventListener("seeked", onSeeked);
+      const timer = setTimeout(finish, 1500);
+      vid.currentTime = target;
+    });
+  }
+
+  function computeFrameTimes(start, end, fps) {
+    const frameInterval = 1 / fps;
+    const times = [];
+    for (let t = start; t < end - 1e-6; t += frameInterval) times.push(t);
+    if (times.length === 0) times.push(start);
+    return times;
+  }
+
+  async function captureFramesAtTimes(vid, times, width, height, onProgress) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const frames = [];
+    for (let i = 0; i < times.length; i++) {
+      await seekTo(vid, times[i]);
+      ctx.drawImage(vid, 0, 0, width, height);
+      const data = ctx.getImageData(0, 0, width, height).data;
+      frames.push(new Uint8ClampedArray(data));
+      if (onProgress) onProgress(i + 1, times.length);
+      if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    return frames;
+  }
+
+  async function captureFrames(vid, start, end, fps, width, height, onProgress) {
+    return captureFramesAtTimes(vid, computeFrameTimes(start, end, fps), width, height, onProgress);
+  }
+
+  function resizeFrame(frameData, srcW, srcH, dstW, dstH) {
+    const srcCanvas = document.createElement("canvas");
+    srcCanvas.width = srcW; srcCanvas.height = srcH;
+    srcCanvas.getContext("2d").putImageData(new ImageData(frameData, srcW, srcH), 0, 0);
+    const dstCanvas = document.createElement("canvas");
+    dstCanvas.width = dstW; dstCanvas.height = dstH;
+    const dctx = dstCanvas.getContext("2d");
+    dctx.drawImage(srcCanvas, 0, 0, dstW, dstH);
+    return new Uint8ClampedArray(dctx.getImageData(0, 0, dstW, dstH).data);
+  }
+
+  function buildPalette(frames, maxColors) {
+    const sampleCount = Math.min(frames.length, 24);
+    const step = Math.max(1, Math.floor(frames.length / sampleCount));
+    const chunks = [];
+    for (let i = 0; i < frames.length; i += step) chunks.push(frames[i]);
+    let totalLen = 0;
+    chunks.forEach((c) => (totalLen += c.length));
+    const combined = new Uint8Array(totalLen);
+    let offset = 0;
+    chunks.forEach((c) => { combined.set(c, offset); offset += c.length; });
+    return window.Gifenc.quantize(combined, maxColors, { useSqrt: true });
+  }
+
+  // Nearest-palette-color search with early-exit, mirroring gifenc's internal
+  // (not exported) implementation so it can be reused inside the ditherer below.
+  function nearestPaletteIndex(r, g, b, palette) {
+    let k = 0, mindist = Infinity;
+    for (let i = 0; i < palette.length; i++) {
+      const p = palette[i];
+      let d = (p[0] - r) * (p[0] - r);
+      if (d >= mindist) continue;
+      d += (p[1] - g) * (p[1] - g);
+      if (d >= mindist) continue;
+      d += (p[2] - b) * (p[2] - b);
+      if (d >= mindist) continue;
+      mindist = d; k = i;
+    }
+    return k;
+  }
+
+  // Floyd-Steinberg error-diffusion dithering against a fixed palette. Plain
+  // nearest-color mapping (gifenc's applyPalette) produces hard color bands /
+  // posterization on gradients since GIF is limited to 256 colors; diffusing
+  // the quantization error to neighboring pixels breaks up those bands.
+  function ditherToPalette(rgba, palette, width, height) {
+    const buf = new Float32Array(width * height * 3);
+    for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+      buf[j] = rgba[i]; buf[j + 1] = rgba[i + 1]; buf[j + 2] = rgba[i + 2];
+    }
+    const index = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const j = (y * width + x) * 3;
+        const r = Math.min(255, Math.max(0, buf[j]));
+        const g = Math.min(255, Math.max(0, buf[j + 1]));
+        const b = Math.min(255, Math.max(0, buf[j + 2]));
+        const idx = nearestPaletteIndex(r, g, b, palette);
+        index[y * width + x] = idx;
+        const p = palette[idx];
+        const er = r - p[0], eg = g - p[1], eb = b - p[2];
+        if (x + 1 < width) diffuse(buf, (y * width + x + 1) * 3, er, eg, eb, 7 / 16);
+        if (y + 1 < height) {
+          if (x - 1 >= 0) diffuse(buf, ((y + 1) * width + x - 1) * 3, er, eg, eb, 3 / 16);
+          diffuse(buf, ((y + 1) * width + x) * 3, er, eg, eb, 5 / 16);
+          if (x + 1 < width) diffuse(buf, ((y + 1) * width + x + 1) * 3, er, eg, eb, 1 / 16);
+        }
+      }
+    }
+    return index;
+  }
+  function diffuse(buf, j, er, eg, eb, factor) {
+    buf[j] += er * factor; buf[j + 1] += eg * factor; buf[j + 2] += eb * factor;
+  }
+
+  async function encodeGif(frames, width, height, fps, palette, onProgress) {
+    const gif = window.Gifenc.GIFEncoder();
+    const delay = 1000 / fps;
+    for (let i = 0; i < frames.length; i++) {
+      const index = ditherToPalette(frames[i], palette, width, height);
+      gif.writeFrame(index, width, height, {
+        palette: i === 0 ? palette : undefined,
+        delay,
+        repeat: 0
+      });
+      if (i % 2 === 0) {
+        onProgress(i + 1, frames.length);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    gif.finish();
+    return new Blob([gif.bytes()], { type: "image/gif" });
+  }
+
+  function setProgress(frac, text) {
+    progressFill.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%";
+    progressStatus.textContent = text;
+  }
+
+  function fmtBytes(n) {
+    if (n < 1024 * 1024) return (n / 1024).toFixed(0) + " KB";
+    return (n / (1024 * 1024)).toFixed(2) + " MB";
+  }
+
+  // ---------- Generate ----------
+  estimateBtn.addEventListener("click", async () => {
+    const fps = parseInt(fpsSelect.value, 10);
+    const dur = selEnd - selStart;
+    if (dur <= 0) { alert("Select a clip range first (drag the handles on the timeline)."); return; }
+    const totalFrames = Math.max(1, Math.ceil(dur * fps));
+    const { width, height } = computeOutputSize();
+
+    estimateBtn.disabled = true;
+    generateBtn.disabled = true;
+    estimateResult.hidden = false;
+    estimateResult.className = "estimate-result";
+    estimateResult.textContent = "Estimating…";
+
+    try {
+      const wasPlaying = !video.paused;
+      const originalTime = video.currentTime;
+      video.pause();
+
+      // Sample a handful of frames spread across the selection rather than
+      // capturing every frame, so this stays fast even for long selections.
+      const sampleCount = Math.min(totalFrames, 8);
+      const sampleTimes = [];
+      for (let i = 0; i < sampleCount; i++) {
+        const frac = sampleCount === 1 ? 0 : i / (sampleCount - 1);
+        sampleTimes.push(Math.min(selEnd - 1e-3, selStart + frac * dur));
+      }
+
+      const sampleFrames = await captureFramesAtTimes(video, sampleTimes, width, height);
+      const palette = buildPalette(sampleFrames, 256);
+      const sampleBlob = await encodeGif(sampleFrames, width, height, fps, palette, () => {});
+
+      // Extrapolate from the sample: separate the one-time GIF header/global
+      // palette overhead from the average per-frame cost, then scale the
+      // per-frame cost up to the full frame count.
+      const colorTableLength = 1 << Math.max(Math.ceil(Math.log2(palette.length)), 1);
+      const headerOverhead = 6 + 7 + colorTableLength * 3 + 19 + 1;
+      const perFrameAvg = Math.max(1, (sampleBlob.size - headerOverhead) / sampleFrames.length);
+      const estimatedBytes = Math.round(headerOverhead + perFrameAvg * totalFrames);
+
+      const overLimit = limitToggle.checked && estimatedBytes > MAX_BYTES;
+      let html = `Estimated size: <strong class="${overLimit ? "warn" : "ok"}">~${fmtBytes(estimatedBytes)}</strong> for ${totalFrames} frames at ${width}&times;${height}, ${fps} fps `;
+      html += `<span style="opacity:0.75">(based on ${sampleFrames.length} sampled frames — actual size varies with motion and detail).</span>`;
+      if (overLimit) {
+        html += `<br><span class="warn">Likely over 50 MB — generating will auto-shrink size/frame-rate to fit.</span>`;
+      }
+      estimateResult.innerHTML = html;
+
+      await seekTo(video, originalTime);
+      updatePlayheadUI();
+      if (wasPlaying) video.play();
+    } catch (err) {
+      console.error(err);
+      estimateResult.innerHTML = `<span class="warn">Could not estimate size: ${err.message}</span>`;
+    } finally {
+      estimateBtn.disabled = false;
+      generateBtn.disabled = false;
+    }
+  });
+
+  generateBtn.addEventListener("click", async () => {
+    const fps = parseInt(fpsSelect.value, 10);
+    const dur = selEnd - selStart;
+    const frameCount = Math.ceil(dur * fps);
+    if (dur <= 0) { alert("Select a clip range first (drag the handles on the timeline)."); return; }
+    if (frameCount > MAX_FRAMES) {
+      alert(`This selection would produce ${frameCount} frames, which is too many to process in-browser (max ${MAX_FRAMES}). Shorten the clip or lower the frame rate.`);
+      return;
+    }
+
+    const { width: capW, height: capH } = computeOutputSize();
+    const limitEnabled = limitToggle.checked;
+
+    generateBtn.disabled = true;
+    estimateBtn.disabled = true;
+    resultSection.hidden = true;
+    progressWrap.hidden = false;
+    setProgress(0, "Capturing frames…");
+
+    try {
+      const wasPlaying = !video.paused;
+      const originalTime = video.currentTime;
+      video.pause();
+
+      const rawFrames = await captureFrames(video, selStart, selEnd, fps, capW, capH, (i, n) => {
+        setProgress((i / n) * 0.55, `Capturing frame ${i} / ${n}…`);
+      });
+
+      setProgress(0.57, "Building color palette…");
+      await new Promise((r) => setTimeout(r, 0));
+      const maxColors = 256;
+      const palette = buildPalette(rawFrames, maxColors);
+
+      setProgress(0.6, "Encoding GIF…");
+      let blob = await encodeGif(rawFrames, capW, capH, fps, palette, (i, n) => {
+        setProgress(0.6 + (i / n) * 0.3, `Encoding frame ${i} / ${n}…`);
+      });
+
+      const attempts = [{ width: capW, height: capH, fps, size: blob.size }];
+
+      if (limitEnabled && blob.size > MAX_BYTES) {
+        let scale = 1;
+        let frameSkip = 1;
+        let tries = 0;
+        const maxTries = 9;
+        while (blob.size > MAX_BYTES && tries < maxTries) {
+          tries++;
+          if (scale > 0.32) scale *= 0.8;
+          else frameSkip++;
+
+          const newWidth = Math.max(96, Math.round(capW * scale) - (Math.round(capW * scale) % 2));
+          const newHeight = Math.max(54, Math.round(capH * scale) - (Math.round(capH * scale) % 2));
+          const newFps = Math.max(4, fps / frameSkip);
+
+          setProgress(0.9 + (tries / maxTries) * 0.08, `Still over 50 MB (${fmtBytes(blob.size)}) — retrying at ${newWidth}×${newHeight} @ ${newFps.toFixed(1)}fps (attempt ${tries})…`);
+          await new Promise((r) => setTimeout(r, 0));
+
+          const selectedRaw = [];
+          for (let i = 0; i < rawFrames.length; i += frameSkip) selectedRaw.push(rawFrames[i]);
+          const resized = selectedRaw.map((f) => resizeFrame(f, capW, capH, newWidth, newHeight));
+
+          blob = await encodeGif(resized, newWidth, newHeight, newFps, palette, () => {});
+          attempts.push({ width: newWidth, height: newHeight, fps: newFps, size: blob.size });
+
+          if (newWidth <= 96 && frameSkip >= Math.max(2, Math.floor(fps / 4))) break;
+        }
+      }
+
+      setProgress(1, "Done.");
+      showResult(blob, attempts, limitEnabled);
+
+      await seekTo(video, originalTime);
+      updatePlayheadUI();
+      if (wasPlaying) video.play();
+    } catch (err) {
+      console.error(err);
+      alert("Something went wrong generating the GIF: " + err.message);
+    } finally {
+      generateBtn.disabled = false;
+      estimateBtn.disabled = false;
+      progressWrap.hidden = true;
+    }
+  });
+
+  function showResult(blob, attempts, limitEnabled) {
+    if (currentResultUrl) URL.revokeObjectURL(currentResultUrl);
+    currentResultUrl = URL.createObjectURL(blob);
+    resultImg.src = currentResultUrl;
+    downloadBtn.href = currentResultUrl;
+    downloadBtn.setAttribute("download", baseFileName + ".gif");
+
+    const last = attempts[attempts.length - 1];
+    const overLimit = limitEnabled && blob.size > MAX_BYTES;
+    let html = `Size: <strong class="${overLimit ? "warn" : "ok"}">${fmtBytes(blob.size)}</strong> &middot; ${last.width}&times;${last.height} &middot; ${last.fps.toFixed ? last.fps.toFixed(1) : last.fps} fps`;
+    if (attempts.length > 1) {
+      html += `<br>Reduced from the original ${attempts[0].width}×${attempts[0].height} to fit under 50 MB.`;
+    }
+    if (overLimit) {
+      html += `<br><span class="warn">Still over 50 MB after the maximum number of reduction attempts — try a shorter clip or lower frame rate.</span>`;
+    }
+    resultMeta.innerHTML = html;
+    resultSection.hidden = false;
+    resultSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+})();
+</script>
+</body>
+</html>

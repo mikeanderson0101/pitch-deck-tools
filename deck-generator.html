@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Deck Generator</title>
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#129520; Mike&rsquo;s Pitch Deck Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="video-to-gif.html">Video &rarr; GIF</a>
+      <a href="webp-to-jpg.html">WebP &rarr; JPG</a>
+      <a href="ai-photo-upscaler.html">AI Photo Upscaler <span class="badge-wip">WIP</span></a>
+      <a href="deck-generator.html" class="active">Deck Generator <span class="badge-wip">WIP</span></a>
+      <a href="pitch-builder.html">Pitch Builder <span class="badge-wip">WIP</span></a>
+    </nav>
+  </div>
+</header>
+<div class="app">
+  <header>
+    <h1>Deck Generator <span class="badge-wip">WIP</span></h1>
+    <p class="subtitle">Re-skin any Google Slides deck with your brand colors and fonts. Unlike the other tools here, this one runs in your Google account &mdash; sign in with your Nexus workspace login.</p>
+  </header>
+
+  <div class="card">
+    <p style="margin:0 0 4px; font-size:0.95rem; line-height:1.6;">
+      Paste a Slides link, map the deck&rsquo;s colors to your brand palette, swap its
+      fonts, and get a clean re-skinned copy &mdash; plus optional NDA scrubbing,
+      hidden-slide dropping, and repeated-layout de-duplication.
+    </p>
+    <a class="btn primary large" href="https://script.google.com/a/macros/nexusstudios.com/s/AKfycbwqgoyRvO7CsTZ5hP76d6bCNSTsniR6qZadcDYUhrtr7HEh5a1oOcUZFDzX8m7O2leLyA/exec" target="_blank" rel="noopener">Open the Deck Generator &nearr;</a>
+    <p class="hint">Opens in a new tab on Google. The first time, Google will ask you to authorize the app once (click <b>Advanced &rarr; Go to Deck Generator</b> on the warning screen &mdash; it&rsquo;s Nexus&rsquo; own script). After that it just works.</p>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:1.05rem; margin:0 0 12px;">How it works</h2>
+    <ul style="margin:0; padding-left:20px; font-size:0.9rem; line-height:1.7; color:var(--muted2);">
+      <li><b style="color:var(--text);">Paste a deck link</b> &mdash; any Nexus Slides deck you can open. It&rsquo;s read as you, so your own access governs it.</li>
+      <li><b style="color:var(--text);">Colors</b> &mdash; every color the deck uses, most-used first; map each to a brand color or keep it.</li>
+      <li><b style="color:var(--text);">Type</b> &mdash; the deck&rsquo;s most-used fonts with a guessed role; swap any of them for any Google Font.</li>
+      <li><b style="color:var(--text);">Create</b> &mdash; the new copy saves to the shared Nexus <i>Deck Generator</i> drive by default, or pick your own folder.</li>
+      <li><b style="color:var(--text);">Sanitize</b> (optional) &mdash; make an NDA-safe copy: lorem-ipsum text, grey image/video placeholders, notes wiped.</li>
+    </ul>
+    <p class="hint">Not an on-device tool like the converters on this site &mdash; it works with your Google Slides and Drive, and new decks land in Nexus&rsquo; shared drive.</p>
+  </div>
+</div>
+</body>
+</html>

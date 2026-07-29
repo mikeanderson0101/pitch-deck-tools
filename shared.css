@@ -1,0 +1,128 @@
+/* Shared design system for all tool pages on this site. */
+:root{
+  --bg:#f4f5f7; --card:#ffffff; --text:#1c1f24; --muted:#63697290; --muted2:#636972;
+  --accent:#3b6fed; --accent-dark:#2952c4; --border:#e1e3e8; --track:#dfe2e8;
+  --danger:#c0392b; --ok:#1f8a4c; --wip:#f5a524; --wip-text:#3a2400;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#15171b; --card:#1e2126; --text:#eef0f3; --muted:#aab0bb90; --muted2:#aab0bb;
+    --accent:#5b8bff; --accent-dark:#4a75e0; --border:#2c3038; --track:#33373f;
+    --wip:#a66a12; --wip-text:#fff3d6; }
+}
+*{box-sizing:border-box;}
+[hidden]{ display:none !important; }
+body{
+  margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  background:var(--bg); color:var(--text); min-height:100vh;
+}
+
+/* ---- Site header / nav (present on every page) ---- */
+.site-header{
+  border-bottom:1px solid var(--border); background:var(--card);
+}
+.site-header-inner{
+  max-width:760px; margin:0 auto; padding:14px 20px; display:flex; align-items:center;
+  justify-content:space-between; flex-wrap:wrap; gap:10px;
+}
+.site-logo{
+  font-weight:700; font-size:1.05rem; color:var(--text); text-decoration:none; display:flex;
+  align-items:center; gap:8px;
+}
+.site-nav{ display:flex; gap:4px; flex-wrap:wrap; }
+.site-nav a{
+  color:var(--muted2); text-decoration:none; font-size:0.9rem; font-weight:600;
+  padding:7px 12px; border-radius:7px;
+}
+.site-nav a:hover{ background:var(--bg); color:var(--text); }
+.site-nav a.active{ background:var(--accent); color:#fff; }
+
+/* ---- Page shell ---- */
+.app{ max-width:760px; margin:0 auto; padding:32px 20px 80px; }
+header h1{ font-size:1.6rem; margin:0 0 4px; }
+header .subtitle{ margin:0 0 24px; color:var(--muted2); font-size:0.95rem; }
+.card{
+  background:var(--card); border:1px solid var(--border); border-radius:12px;
+  padding:24px; margin-bottom:20px;
+}
+
+/* ---- Dropzone (file picker) ---- */
+.dropzone{ text-align:center; }
+.dropzone.dragover{ border-color:var(--accent); background:color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.filename{ display:block; margin-top:10px; color:var(--muted2); font-size:0.9rem; word-break:break-all; }
+.hint{ color:var(--muted2); font-size:0.85rem; margin:12px 0 0; }
+
+/* ---- Buttons ---- */
+.btn{
+  display:inline-block; border:none; border-radius:8px; padding:10px 18px; font-size:0.95rem;
+  font-weight:600; cursor:pointer; background:var(--border); color:var(--text); text-decoration:none;
+}
+.btn.primary{ background:var(--accent); color:#fff; }
+.btn.primary:hover{ background:var(--accent-dark); }
+.btn.small{ padding:6px 12px; font-size:0.82rem; font-weight:500; }
+.btn.large{ width:100%; padding:13px; font-size:1.02rem; margin-top:6px; }
+.btn.tiny{ padding:6px 10px; font-size:0.85rem; font-weight:700; line-height:1; }
+.btn:disabled{ opacity:0.5; cursor:not-allowed; }
+
+.action-row{ display:flex; gap:10px; margin-top:6px; }
+.action-row .btn.primary.large{ flex:1; margin-top:0; }
+
+/* ---- Form fields ---- */
+.controls-grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:24px; }
+.field{ display:flex; flex-direction:column; gap:6px; font-size:0.88rem; font-weight:600; }
+.field select, .field input[type=number], .field input[type=text]{
+  padding:9px 10px; border-radius:7px; border:1px solid var(--border); background:var(--bg);
+  color:var(--text); font-size:0.9rem; font-weight:400;
+}
+.toggle-field{ flex-direction:row; align-items:center; justify-content:space-between; }
+.switch{ position:relative; display:inline-block; width:42px; height:24px; flex-shrink:0; }
+.switch input{ opacity:0; width:0; height:0; }
+.switch .slider{ position:absolute; cursor:pointer; inset:0; background:var(--track); border-radius:24px; transition:0.15s; }
+.switch .slider:before{
+  content:""; position:absolute; height:18px; width:18px; left:3px; bottom:3px; background:#fff;
+  border-radius:50%; transition:0.15s;
+}
+.switch input:checked + .slider{ background:var(--accent); }
+.switch input:checked + .slider:before{ transform:translateX(18px); }
+
+input[type=range]{ accent-color:var(--accent); }
+
+/* ---- Status / summary text blocks ---- */
+.summary, .estimate-result, .result-meta{ margin-top:16px; font-size:0.85rem; color:var(--muted2); line-height:1.5; }
+.summary strong, .result-meta strong{ color:var(--text); }
+.summary .ok, .estimate-result .ok, .result-meta .ok{ color:var(--ok); font-weight:600; }
+.summary .warn, .estimate-result .warn, .result-meta .warn{ color:var(--danger); font-weight:600; }
+.summary.warn{ color:var(--danger); }
+.result-meta{ margin-top:0; margin-bottom:14px; }
+
+/* ---- Progress bar ---- */
+.progress-wrap{ margin-top:16px; }
+.progress-bar{ height:8px; background:var(--track); border-radius:4px; overflow:hidden; }
+.progress-fill{ height:100%; width:0%; background:var(--accent); transition:width 0.2s; }
+.progress-status{ margin-top:8px; font-size:0.83rem; color:var(--muted2); }
+
+/* ---- Result media preview ---- */
+.result-image{
+  max-width:100%; border-radius:8px; border:1px solid var(--border); display:block; margin-bottom:12px;
+  background:repeating-conic-gradient(#8883 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+}
+
+/* ---- Hub page tool cards ---- */
+.tool-grid{ display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+@media (max-width:600px){ .tool-grid{ grid-template-columns:1fr; } }
+.tool-card{
+  background:var(--card); border:1px solid var(--border); border-radius:12px; padding:22px;
+  text-decoration:none; color:var(--text); display:block; transition:border-color 0.15s;
+}
+.tool-card:hover{ border-color:var(--accent); }
+.tool-card .tool-icon{ font-size:1.8rem; margin-bottom:10px; display:block; }
+.tool-card h2{ font-size:1.1rem; margin:0 0 6px; display:flex; align-items:center; gap:8px; }
+.tool-card p{ margin:0; color:var(--muted2); font-size:0.88rem; line-height:1.5; }
+
+/* ---- WIP badge (tool is still being actively built out) ---- */
+.badge-wip{
+  display:inline-block; font-size:0.62rem; font-weight:700; letter-spacing:0.04em;
+  padding:2px 7px; border-radius:20px; background:var(--wip); color:var(--wip-text);
+  text-transform:uppercase; vertical-align:middle; line-height:1.5;
+}
+.site-nav a .badge-wip{ margin-left:6px; }
+header h1 .badge-wip{ margin-left:10px; font-size:0.55rem; vertical-align:2px; }

@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>AI Photo Upscaler</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-2: #1f232c;
+    --border: #2a2f3a;
+    --text: #e8eaed;
+    --muted: #9aa1ac;
+    --accent: #7c9eff;
+    --accent-2: #5b7cff;
+    --good: #4ade80;
+    --bad: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  .site-header{
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .site-header-inner{
+    max-width: 920px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center;
+    justify-content: space-between; flex-wrap: wrap; gap: 10px;
+  }
+  .site-logo{
+    font-weight: 700; font-size: 1.05rem; color: var(--text); text-decoration: none; display: flex;
+    align-items: center; gap: 8px;
+  }
+  .site-nav{ display: flex; gap: 4px; flex-wrap: wrap; }
+  .site-nav a{
+    color: var(--muted); text-decoration: none; font-size: 0.9rem; font-weight: 600;
+    padding: 7px 12px; border-radius: 7px;
+  }
+  .site-nav a:hover{ background: var(--panel-2); color: var(--text); }
+  .site-nav a.active{ background: var(--accent-2); color: #fff; }
+  .container {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 40px 20px;
+  }
+  h1 {
+    font-size: 1.7rem;
+    margin: 0 0 6px;
+    font-weight: 600;
+  }
+  .subtitle {
+    color: var(--muted);
+    margin: 0 0 28px;
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+  .note {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 24px;
+  }
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 14px;
+    padding: 48px 20px;
+    text-align: center;
+    background: var(--panel);
+    transition: border-color 0.15s, background 0.15s;
+    cursor: pointer;
+  }
+  .drop-zone.dragover {
+    border-color: var(--accent);
+    background: var(--panel-2);
+  }
+  .drop-zone p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.95rem;
+  }
+  .drop-zone button {
+    background: none;
+    border: none;
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 0.95rem;
+    padding: 0;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 24px 0;
+    flex-wrap: wrap;
+  }
+  .controls.hidden, .progress-wrap.hidden, .results.hidden, .error.hidden { display: none; }
+  select {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 0.9rem;
+  }
+  label {
+    font-size: 0.9rem;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  button.primary {
+    background: var(--accent-2);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  button.secondary {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+  .progress-wrap {
+    margin: 20px 0;
+  }
+  .progress-bar {
+    height: 8px;
+    background: var(--panel-2);
+    border-radius: 4px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  #progressFill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    transition: width 0.2s;
+  }
+  #progressText {
+    margin: 8px 0 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .results {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-top: 24px;
+  }
+  .pane {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .pane h3 {
+    margin: 0 0 12px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .pane img {
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    display: block;
+    background: #000;
+  }
+  a.download-btn {
+    display: inline-block;
+    margin-top: 14px;
+    background: var(--good);
+    color: #0f1115;
+    text-decoration: none;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  .error {
+    background: rgba(248, 113, 113, 0.1);
+    border: 1px solid var(--bad);
+    color: var(--bad);
+    padding: 12px 16px;
+    border-radius: 10px;
+    margin-top: 16px;
+    font-size: 0.9rem;
+  }
+  .reset-link {
+    margin-top: 20px;
+    text-align: center;
+  }
+  .reset-link button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    text-decoration: underline;
+    cursor: pointer;
+    font-size: 0.85rem;
+  }
+  @media (max-width: 650px) {
+    .results { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#129520; Mike&rsquo;s Pitch Deck Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="video-to-gif.html">Video &rarr; GIF</a>
+      <a href="webp-to-jpg.html">WebP &rarr; JPG</a>
+      <a href="ai-photo-upscaler.html" class="active">AI Photo Upscaler <span class="badge-wip">WIP</span></a>
+      <a href="deck-generator.html">Deck Generator <span class="badge-wip">WIP</span></a>
+      <a href="pitch-builder.html">Pitch Builder <span class="badge-wip">WIP</span></a>
+    </nav>
+  </div>
+</header>
+<div class="container">
+  <h1>AI Photo Upscaler <span class="badge-wip">WIP</span></h1>
+  <p class="subtitle">Upscale a photo with a real AI super-resolution model (ESRGAN), running entirely in your browser. Nothing gets uploaded to a server. Great for pulling a low-res image up to size before dropping it into a Google Slides deck.</p>
+  <div class="note">Runs fully client-side via TensorFlow.js. The first upscale on a page load needs an internet connection to download the AI models (a few seconds) — after that, only your photo is processed, and it never leaves your device. Grainy or low-light photo? Turn on noise reduction below — it uses a much heavier model, so it's off by default and can take 30–90+ seconds; use Cancel if it's taking too long. The <strong>Detail</strong> slider blends two real AI passes — a soft/clean model and a maximum-detail model that invents more texture (hair strands, pores, grain) — so every position is genuine AI output, not a filter. Both passes run once when you click Upscale, which takes longer than a single pass; dragging the slider afterward is instant. The <strong>Sharpen</strong> slider is a separate, standard edge/local-contrast boost (an unsharp mask, the same idea as "Sharpen" or "Clarity" in Photoshop/Lightroom) — it makes existing detail more visible rather than inventing new detail, and updates instantly too.</div>
+
+  <div id="dropZone" class="drop-zone">
+    <input type="file" id="fileInput" accept="image/*" hidden>
+    <p>Drag &amp; drop a photo here, or <button id="browseBtn" type="button">browse a file</button></p>
+  </div>
+
+  <div id="controls" class="controls hidden">
+    <label>Scale
+      <select id="scaleSelect">
+        <option value="2">2× (fastest)</option>
+        <option value="3">3×</option>
+        <option value="4">4× (slowest, most detail)</option>
+      </select>
+    </label>
+    <label>Detail (<span id="detailValue">50</span>)
+      <input type="range" id="detailSlider" min="0" max="100" value="50" style="width:140px;">
+    </label>
+    <label>Sharpen (<span id="sharpenValue">40</span>)
+      <input type="range" id="sharpenSlider" min="0" max="100" value="40" style="width:140px;">
+    </label>
+    <label><input type="checkbox" id="denoiseCheckbox"> Reduce noise first (heavier model, slower)</label>
+    <button id="upscaleBtn" class="primary" type="button">Upscale with AI</button>
+    <button id="resetBtn" class="secondary" type="button">Choose a different photo</button>
+  </div>
+
+  <div id="progressWrap" class="progress-wrap hidden">
+    <div class="progress-bar"><div id="progressFill"></div></div>
+    <p id="progressText">Loading AI model…</p>
+    <button id="cancelBtn" class="secondary" type="button" style="margin-top:10px;">Cancel</button>
+  </div>
+
+  <p id="errorMsg" class="error hidden"></p>
+
+  <div id="results" class="results hidden">
+    <div class="pane">
+      <h3>Original — <span id="origDims"></span></h3>
+      <img id="originalImg" alt="Original photo">
+    </div>
+    <div class="pane">
+      <h3>AI Upscaled — <span id="newDims"></span></h3>
+      <img id="resultImg" alt="Upscaled photo">
+      <br>
+      <a id="downloadBtn" class="download-btn" download="upscaled.png">Download PNG</a>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@upscalerjs/esrgan-medium@latest/dist/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@upscalerjs/esrgan-thick@latest/dist/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@upscalerjs/maxim-denoising@latest/dist/umd/models/maxim-denoising/src/umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/upscaler@latest/dist/browser/umd/upscaler.min.js"></script>
+
+<script>
+(function () {
+  const MAX_INPUT_DIMENSION = 1200; // keep in-browser inference fast; larger photos are downscaled first
+  const DENOISE_MAX_DIMENSION = 512; // MAXIM denoising is a much heavier, globally-attentive model; keep its input small
+  const MIN_USEFUL_DENOISE_DIMENSION = 300; // below this, whatever the GPU can manage no longer preserves real detail
+  const PATCH_SIZE = 64;       // used for the ESRGAN upscale stage
+  const PADDING = 5;
+
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const browseBtn = document.getElementById('browseBtn');
+  const controls = document.getElementById('controls');
+  const scaleSelect = document.getElementById('scaleSelect');
+  const detailSlider = document.getElementById('detailSlider');
+  const detailValue = document.getElementById('detailValue');
+  const sharpenSlider = document.getElementById('sharpenSlider');
+  const sharpenValue = document.getElementById('sharpenValue');
+  const denoiseCheckbox = document.getElementById('denoiseCheckbox');
+  const upscaleBtn = document.getElementById('upscaleBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressFill = document.getElementById('progressFill');
+  const progressText = document.getElementById('progressText');
+  const cancelBtn = document.getElementById('cancelBtn');
+  const errorMsg = document.getElementById('errorMsg');
+  const results = document.getElementById('results');
+  const originalImg = document.getElementById('originalImg');
+  const resultImg = document.getElementById('resultImg');
+  const origDims = document.getElementById('origDims');
+  const newDims = document.getElementById('newDims');
+  const downloadBtn = document.getElementById('downloadBtn');
+
+  let sourceImageEl = null; // the (possibly downscaled) HTMLImageElement fed to the model
+  let mediumUpscaler = null, mediumUpscalerScale = null; // "soft" end of the Detail slider
+  let thickUpscaler = null, thickUpscalerScale = null;   // "maximum detail" end of the Detail slider
+  let denoiserUpscaler = null; // lazily created, reused across runs
+  let activeUpscaler = null; // whichever Upscaler instance is running right now, for Cancel
+
+  // The two cached AI outputs for the current photo/scale, blended live by the Detail
+  // slider. Both are real model outputs at every slider position -- there's no fake
+  // sharpening involved, just a cross-fade between a soft pass and a maximum-detail pass.
+  let mediumResultImg = null;
+  let thickResultImg = null;
+  let thickSkippedReason = null; // set if the maximum-detail pass failed but the soft pass succeeded
+  const blendCanvas = document.createElement('canvas');
+  const sharpBlurCanvas = document.createElement('canvas'); // scratch canvas for the unsharp-mask blur pass
+  const finalCanvas = document.createElement('canvas');     // blendCanvas + sharpening = what's actually shown/downloaded
+
+  cancelBtn.addEventListener('click', () => {
+    if (activeUpscaler) {
+      try { activeUpscaler.abort(); } catch (_) {}
+    }
+  });
+
+  // Downscales an image (if needed) to a max dimension, returning a Promise<HTMLImageElement>.
+  function capImageSize(img, maxDimension) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const longSide = Math.max(w, h);
+    if (longSide <= maxDimension) return Promise.resolve(img);
+    const scale = maxDimension / longSide;
+    const newW = Math.round(w * scale);
+    const newH = Math.round(h * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = newW;
+    canvas.height = newH;
+    canvas.getContext('2d').drawImage(img, 0, 0, newW, newH);
+    return loadImage(canvas.toDataURL('image/png'));
+  }
+
+  function showError(msg) {
+    errorMsg.textContent = msg;
+    errorMsg.classList.remove('hidden');
+  }
+  function clearError() {
+    errorMsg.classList.add('hidden');
+    errorMsg.textContent = '';
+  }
+
+  function resetAll() {
+    fileInput.value = '';
+    sourceImageEl = null;
+    mediumResultImg = null;
+    thickResultImg = null;
+    thickSkippedReason = null;
+    detailSlider.value = 50;
+    detailValue.textContent = '50';
+    sharpenSlider.value = 40;
+    sharpenValue.textContent = '40';
+    controls.classList.add('hidden');
+    progressWrap.classList.add('hidden');
+    results.classList.add('hidden');
+    clearError();
+  }
+  resetBtn.addEventListener('click', resetAll);
+
+  // Cross-fades the two cached AI passes onto blendCanvas at the current Detail
+  // position. Cheap enough to run on every 'input' event -- no re-running the model.
+  function renderBlend() {
+    if (!mediumResultImg) return;
+    const w = mediumResultImg.naturalWidth;
+    const h = mediumResultImg.naturalHeight;
+    blendCanvas.width = w;
+    blendCanvas.height = h;
+    const ctx = blendCanvas.getContext('2d');
+    ctx.globalAlpha = 1;
+    ctx.drawImage(mediumResultImg, 0, 0, w, h);
+    if (thickResultImg) {
+      ctx.globalAlpha = detailSlider.value / 100;
+      ctx.drawImage(thickResultImg, 0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Unsharp mask: blur the image, then push each pixel away from its blurred
+  // (low-frequency) version, proportional to "amount". This boosts edge/local
+  // contrast -- the standard technique behind "Sharpen" or "Clarity" sliders in
+  // photo editors. It doesn't invent detail; it just makes existing detail more
+  // visible, which is why it's a separate control from the AI-driven Detail slider.
+  function applySharpen(srcCanvas, amountPct) {
+    const w = srcCanvas.width, h = srcCanvas.height;
+    finalCanvas.width = w;
+    finalCanvas.height = h;
+    const outCtx = finalCanvas.getContext('2d');
+    if (amountPct <= 0) {
+      outCtx.drawImage(srcCanvas, 0, 0);
+      return;
+    }
+    const radius = Math.max(2, Math.round(Math.min(w, h) / 250));
+    sharpBlurCanvas.width = w;
+    sharpBlurCanvas.height = h;
+    const blurCtx = sharpBlurCanvas.getContext('2d');
+    blurCtx.filter = 'blur(' + radius + 'px)';
+    blurCtx.drawImage(srcCanvas, 0, 0);
+    blurCtx.filter = 'none';
+
+    const srcData = srcCanvas.getContext('2d').getImageData(0, 0, w, h);
+    const blurData = blurCtx.getImageData(0, 0, w, h);
+    const outData = outCtx.createImageData(w, h);
+    const amount = (amountPct / 100) * 2; // slider 0-100 -> unsharp-mask strength 0-2
+    // A plain unsharp mask pushes every pixel proportionally to (src - blurred), with no
+    // ceiling -- on a strong, high-contrast edge that pushes hard enough to overshoot the
+    // edge's own local range, producing a visible dark/light halo (classic ringing). Fine
+    // texture (hair, pores, grain) has small (src - blurred) deltas, so it's unaffected;
+    // only large deltas, i.e. hard edges, need reining in. A tanh soft-clip on the
+    // enhancement term does exactly that: it's linear (~unchanged) for small deltas and
+    // saturates smoothly for large ones, instead of a hard clamp that would flatten
+    // sharpening right at the edge entirely.
+    const MAX_DELTA = 40;
+    const sPix = srcData.data, bPix = blurData.data, oPix = outData.data;
+    for (let i = 0; i < sPix.length; i += 4) {
+      const dr = amount * (sPix[i]     - bPix[i]);
+      const dg = amount * (sPix[i + 1] - bPix[i + 1]);
+      const db = amount * (sPix[i + 2] - bPix[i + 2]);
+      oPix[i]     = sPix[i]     + MAX_DELTA * Math.tanh(dr / MAX_DELTA);
+      oPix[i + 1] = sPix[i + 1] + MAX_DELTA * Math.tanh(dg / MAX_DELTA);
+      oPix[i + 2] = sPix[i + 2] + MAX_DELTA * Math.tanh(db / MAX_DELTA);
+      oPix[i + 3] = sPix[i + 3];
+    }
+    outCtx.putImageData(outData, 0, 0);
+  }
+
+  // The single entry point both sliders call: rebuild the Detail blend, sharpen it,
+  // and push the result to the visible <img> and the download link.
+  function renderFinal() {
+    if (!mediumResultImg) return;
+    renderBlend();
+    applySharpen(blendCanvas, parseInt(sharpenSlider.value, 10));
+    const dataUrl = finalCanvas.toDataURL('image/png');
+    resultImg.src = dataUrl;
+    downloadBtn.href = dataUrl;
+  }
+
+  detailSlider.addEventListener('input', () => {
+    detailValue.textContent = detailSlider.value;
+    renderFinal();
+  });
+  sharpenSlider.addEventListener('input', () => {
+    sharpenValue.textContent = sharpenSlider.value;
+    renderFinal();
+  });
+
+  browseBtn.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('click', (e) => {
+    if (e.target === browseBtn) return;
+    fileInput.click();
+  });
+
+  ['dragenter', 'dragover'].forEach(evt => {
+    dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropZone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(evt => {
+    dropZone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+    });
+  });
+  dropZone.addEventListener('drop', (e) => {
+    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+  fileInput.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) handleFile(file);
+  });
+
+  function handleFile(file) {
+    clearError();
+    if (!file.type.startsWith('image/')) {
+      showError('That file doesn\'t look like an image. Please choose a photo (JPG, PNG, WebP).');
+      return;
+    }
+    results.classList.add('hidden');
+    progressWrap.classList.add('hidden');
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        prepareSourceImage(img);
+      };
+      img.onerror = () => showError('Could not read that image file.');
+      img.src = e.target.result;
+    };
+    reader.onerror = () => showError('Could not read that file.');
+    reader.readAsDataURL(file);
+  }
+
+  function prepareSourceImage(img) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const longSide = Math.max(w, h);
+
+    if (longSide > MAX_INPUT_DIMENSION) {
+      const scale = MAX_INPUT_DIMENSION / longSide;
+      const newW = Math.round(w * scale);
+      const newH = Math.round(h * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = newW;
+      canvas.height = newH;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, newW, newH);
+
+      const resized = new Image();
+      resized.onload = () => {
+        sourceImageEl = resized;
+        originalImg.src = resized.src;
+        origDims.textContent = newW + ' × ' + newH + ' (resized down from ' + w + ' × ' + h + ' to keep AI processing fast)';
+        controls.classList.remove('hidden');
+      };
+      resized.src = canvas.toDataURL('image/png');
+    } else {
+      sourceImageEl = img;
+      originalImg.src = img.src;
+      origDims.textContent = w + ' × ' + h;
+      controls.classList.remove('hidden');
+    }
+  }
+
+  function getModelForScale(scale, quality) {
+    const models = quality === 'thick' ? window.ESRGANThick : window.ESRGANMedium;
+    if (!models) return null;
+    if (scale === 2) return models.x2;
+    if (scale === 3) return models.x3;
+    if (scale === 4) return models.x4;
+    return null;
+  }
+
+  // Loads a base64 image source into a fresh HTMLImageElement and waits for it to decode.
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Could not load intermediate image.'));
+      img.src = src;
+    });
+  }
+
+  // Resizes (up or down) to an exact target size, unlike capImageSize which only ever
+  // shrinks. Used to restore the denoise stage's output to the resolution the rest of
+  // the pipeline expects, regardless of what internal size the denoiser needed.
+  function resizeToExact(img, w, h) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+    return loadImage(canvas.toDataURL('image/png'));
+  }
+
+  // Pulls the two sizes out of TF.js's WebGL error, e.g.:
+  // "Requested texture size [18318x18318] greater than WebGL maximum on this
+  // browser / GPU [16384x16384]." Returns null if the message doesn't match
+  // (i.e. some other kind of failure), so callers can fall back safely.
+  function parseWebglTextureSizeError(message) {
+    const m = /\[(\d+)x(\d+)\][^\[]*\[(\d+)x(\d+)\]/.exec(message || '');
+    if (!m) return null;
+    return {
+      requested: Math.max(parseInt(m[1], 10), parseInt(m[2], 10)),
+      max: Math.max(parseInt(m[3], 10), parseInt(m[4], 10)),
+    };
+  }
+
+  // Gets (or lazily creates/recreates on a scale change) the cached Upscaler for one
+  // end of the Detail slider. Mirrors the old single-cache pattern, just split in two.
+  function getUpscalerFor(quality, scale) {
+    if (quality === 'medium') {
+      if (mediumUpscaler && mediumUpscalerScale !== scale) {
+        try { mediumUpscaler.dispose(); } catch (_) {}
+        mediumUpscaler = null;
+      }
+      if (!mediumUpscaler) {
+        const model = getModelForScale(scale, 'medium');
+        if (!model) throw new Error('Could not find the ' + scale + '× soft-detail model.');
+        mediumUpscaler = new Upscaler({ model: model });
+        mediumUpscalerScale = scale;
+      }
+      return mediumUpscaler;
+    } else {
+      if (thickUpscaler && thickUpscalerScale !== scale) {
+        try { thickUpscaler.dispose(); } catch (_) {}
+        thickUpscaler = null;
+      }
+      if (!thickUpscaler) {
+        const model = getModelForScale(scale, 'thick');
+        if (!model) throw new Error('Could not find the ' + scale + '× maximum-detail model.');
+        thickUpscaler = new Upscaler({ model: model });
+        thickUpscalerScale = scale;
+      }
+      return thickUpscaler;
+    }
+  }
+
+  async function runUpscale() {
+    if (!sourceImageEl) return;
+    clearError();
+    const scale = parseInt(scaleSelect.value, 10);
+    const shouldDenoise = denoiseCheckbox.checked;
+
+    upscaleBtn.disabled = true;
+    resetBtn.disabled = true;
+    scaleSelect.disabled = true;
+    detailSlider.disabled = true;
+    sharpenSlider.disabled = true;
+    denoiseCheckbox.disabled = true;
+    results.classList.add('hidden');
+    mediumResultImg = null;
+    thickResultImg = null;
+    thickSkippedReason = null;
+    progressWrap.classList.remove('hidden');
+    progressFill.style.width = '0%';
+    progressText.textContent = 'Loading AI model (first run may take a few seconds)…';
+
+    try {
+      if (typeof Upscaler === 'undefined' || !window.ESRGANMedium || !window.ESRGANThick) {
+        throw new Error('The AI model library did not load. Check your internet connection and reload the page.');
+      }
+
+      let workingImage = sourceImageEl;
+      const workingWidth = workingImage.naturalWidth;
+      const workingHeight = workingImage.naturalHeight;
+      let denoiseSkippedReason = null;
+
+      // Stage 1 (optional): run a real AI denoising pass so the super-resolution
+      // model isn't handed grain/noise to amplify into fake "detail". MAXIM's
+      // architecture mixes information across the *whole* image (it's not a simple
+      // sliding-window model), so it gets run in a single shot rather than sliced into
+      // patches — patching a globally-attentive model like this is what triggered the
+      // "texture size" crash on some GPUs. To keep a single shot affordable, its input
+      // is capped smaller than the main upscale stage.
+      if (shouldDenoise) {
+        if (!window.MaximDenoising) {
+          throw new Error('The denoising model did not load. Check your internet connection and reload the page.');
+        }
+        if (!denoiserUpscaler) {
+          denoiserUpscaler = new Upscaler({ model: window.MaximDenoising });
+        }
+        let denoiseDim = DENOISE_MAX_DIMENSION;
+        let denoiseInput = await capImageSize(workingImage, denoiseDim);
+        activeUpscaler = denoiserUpscaler;
+        // MAXIM's internal tensors can hit the GPU's max WebGL texture size even when
+        // the *input* image is well within DENOISE_MAX_DIMENSION -- the actual ceiling
+        // depends on the GPU and, to a lesser extent, the image's aspect ratio, so a
+        // single fixed cap can't be guaranteed to fit every device. Instead of just
+        // giving up, parse the requested-vs-max sizes straight out of TF.js's error
+        // message and retry at a proportionally smaller input until it fits.
+        for (let attempt = 0; attempt < 5; attempt++) {
+          progressText.textContent = attempt === 0
+            ? 'Reducing noise (single pass on a heavier model — can take a while)…'
+            : 'Noise reduction needs a smaller image on this GPU — retrying smaller (attempt ' + (attempt + 1) + ')…';
+          try {
+            const denoisedSrc = await denoiserUpscaler.upscale(denoiseInput, {
+              progress: (percent) => {
+                const pct = Math.round(percent * 100);
+                progressFill.style.width = pct + '%';
+              },
+            });
+            workingImage = await loadImage(denoisedSrc);
+            denoiseSkippedReason = null;
+            break;
+          } catch (denoiseErr) {
+            if (denoiseErr && denoiseErr.name === 'AbortError') throw denoiseErr;
+            const sizes = parseWebglTextureSizeError(denoiseErr && denoiseErr.message);
+            if (sizes && denoiseDim > 64) {
+              console.warn('Denoise pass exceeded this GPU\'s WebGL texture limit at ' + denoiseDim + 'px, retrying smaller:', denoiseErr);
+              denoiseDim = Math.max(64, Math.floor(denoiseDim * (sizes.max / sizes.requested) * 0.85));
+              denoiseInput = await capImageSize(workingImage, denoiseDim);
+              progressFill.style.width = '0%';
+              continue;
+            }
+            console.error('Denoise stage failed, continuing without it:', denoiseErr);
+            denoiseSkippedReason = (denoiseErr && denoiseErr.message) ? denoiseErr.message : 'unknown error';
+            workingImage = denoiseInput; // fall back to the (capped-size) undenoised image and keep going
+            break;
+          }
+        }
+        progressFill.style.width = '0%';
+      }
+
+      // The denoise pass (success or fallback) may have left workingImage at some
+      // smaller internal resolution -- capped to DENOISE_MAX_DIMENSION, or shrunk
+      // further by the retry loop above to fit the GPU's texture limit. Restore it to
+      // the original working size before the upscale stage, so "scale" is always
+      // applied to the photo's actual resolution and the final output size doesn't
+      // silently shrink depending on what the denoiser needed internally.
+      // Getting the denoise pass to run at all (see the retry loop above) isn't the same
+      // as it being *useful*: on a constrained GPU, the size it's forced down to can be
+      // so small that almost no real detail survives -- resizing that back up just hands
+      // the upscale stage a blur to hallucinate over, which is what produced the patchy
+      // artifacts seen on real photos. If the achieved resolution is too small relative
+      // to the photo to have preserved meaningful structure, discard it and use the
+      // original full-resolution image instead of a blown-up near-blank result.
+      const achievedLongSide = Math.max(workingImage.naturalWidth, workingImage.naturalHeight);
+      if (shouldDenoise && achievedLongSide < MIN_USEFUL_DENOISE_DIMENSION) {
+        console.warn('Denoise pass only fit at ' + achievedLongSide + 'px on this GPU, which is too small to preserve real detail -- skipping it and using the original photo.');
+        workingImage = sourceImageEl;
+        if (!denoiseSkippedReason) {
+          denoiseSkippedReason = 'this GPU could only run it at ' + achievedLongSide + 'px, too small to preserve real detail for a photo this size';
+        }
+      } else if (workingImage.naturalWidth !== workingWidth || workingImage.naturalHeight !== workingHeight) {
+        workingImage = await resizeToExact(workingImage, workingWidth, workingHeight);
+      }
+
+      // Stage 2: run BOTH ends of the Detail slider once, so the slider itself can
+      // cross-fade between two real, cached AI outputs afterward with no recompute.
+      progressText.textContent = 'Upscaling (soft pass)…';
+      const mediumUpscalerInst = getUpscalerFor('medium', scale);
+      activeUpscaler = mediumUpscalerInst;
+      const mediumSrc = await mediumUpscalerInst.upscale(workingImage, {
+        patchSize: PATCH_SIZE,
+        padding: PADDING,
+        progress: (percent) => {
+          const pct = Math.round(percent * 100);
+          progressFill.style.width = (pct * 0.5) + '%';
+          progressText.textContent = 'Upscaling (soft pass)… ' + pct + '%';
+        },
+      });
+      mediumResultImg = await loadImage(mediumSrc);
+
+      try {
+        progressText.textContent = 'Upscaling (maximum-detail pass — this is slower)…';
+        const thickUpscalerInst = getUpscalerFor('thick', scale);
+        activeUpscaler = thickUpscalerInst;
+        const thickSrc = await thickUpscalerInst.upscale(workingImage, {
+          patchSize: PATCH_SIZE,
+          padding: PADDING,
+          progress: (percent) => {
+            const pct = Math.round(percent * 100);
+            progressFill.style.width = (50 + pct * 0.5) + '%';
+            progressText.textContent = 'Upscaling (maximum-detail pass)… ' + pct + '%';
+          },
+        });
+        thickResultImg = await loadImage(thickSrc);
+      } catch (thickErr) {
+        if (thickErr && thickErr.name === 'AbortError') throw thickErr;
+        console.error('Maximum-detail pass failed, falling back to the soft pass only:', thickErr);
+        thickSkippedReason = (thickErr && thickErr.message) ? thickErr.message : 'unknown error';
+        thickResultImg = null;
+      }
+
+      renderFinal();
+      // Base dimensions reflect whatever image actually fed this stage (post-denoise-cap, if applied).
+      newDims.textContent = (workingImage.naturalWidth * scale) + ' × ' + (workingImage.naturalHeight * scale) + ' (' + scale + '×)';
+      results.classList.remove('hidden');
+      progressWrap.classList.add('hidden');
+      if (denoiseSkippedReason && thickSkippedReason) {
+        showError('Notes: noise reduction failed (' + denoiseSkippedReason + ') and was skipped. The maximum-detail pass also failed (' + thickSkippedReason + ') — the Detail slider has no effect this run and is showing the soft pass only. Try a different browser (Chrome/Edge tend to have the most headroom) or a smaller photo.');
+      } else if (denoiseSkippedReason) {
+        showError('Note: noise reduction failed on this device/browser (' + denoiseSkippedReason + ') and was skipped — the upscale below ran without it. Try a different browser (Chrome/Edge tend to have the most headroom) or a smaller photo if you want noise reduction to work.');
+      } else if (thickSkippedReason) {
+        showError('Note: the maximum-detail pass failed on this device/browser (' + thickSkippedReason + ') — the Detail slider has no effect this run and is showing the soft pass only. Try a different browser (Chrome/Edge tend to have the most headroom) or a smaller photo.');
+      }
+    } catch (err) {
+      console.error(err);
+      if (err && err.name === 'AbortError') {
+        showError('Cancelled.');
+      } else {
+        showError('Upscaling failed: ' + (err && err.message ? err.message : 'unknown error') + '. Try a smaller photo, a different browser, or check your connection.');
+      }
+      progressWrap.classList.add('hidden');
+    } finally {
+      activeUpscaler = null;
+      upscaleBtn.disabled = false;
+      resetBtn.disabled = false;
+      scaleSelect.disabled = false;
+      detailSlider.disabled = false;
+      sharpenSlider.disabled = false;
+      denoiseCheckbox.disabled = false;
+    }
+  }
+
+  upscaleBtn.addEventListener('click', runUpscale);
+})();
+</script>
+</body>
+</html>
