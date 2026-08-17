@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Font Match Finder</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  #previewWrap{ display:flex; align-items:center; gap:16px; margin-top:16px; }
+  #previewWrap img{
+    max-height:80px; max-width:200px; border:1px solid var(--border); border-radius:6px;
+    object-fit:contain; background:#fff;
+  }
+  #previewWrap .meta{ font-size:0.85rem; color:var(--muted2); flex:1; }
+
+  .match-list{ display:flex; flex-direction:column; gap:12px; margin-top:12px; }
+  .match-card{
+    border:1px solid var(--border); border-radius:10px; padding:16px 18px; background:var(--bg);
+    display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;
+  }
+  .match-card .info{ flex:1; min-width:200px; }
+  .match-card .roletag{
+    display:inline-block; font-size:0.68rem; font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
+    color:var(--accent); border:1px solid var(--accent); border-radius:4px; padding:1px 6px; margin:0 0 6px;
+  }
+  .match-card .fontname{ font-size:0.82rem; font-weight:600; color:var(--muted2); margin:0 0 4px; }
+  .match-card .sample{ font-size:1.6rem; line-height:1.3; margin:0 0 6px; word-break:break-word; }
+  .match-card .desc{ font-size:0.8rem; color:var(--muted2); margin:0 0 4px; line-height:1.4; }
+  .match-card .reason{ font-size:0.8rem; color:var(--muted2); margin:0; line-height:1.4; }
+  .match-card .side{ text-align:right; flex-shrink:0; }
+  .match-card .confidence{ font-size:0.78rem; font-weight:700; color:var(--accent); display:block; margin-bottom:6px; }
+
+  .pairing-grid{ display:grid; gap:14px; margin-top:12px; }
+  .pairing-role{ border:1px solid var(--border); border-radius:10px; padding:14px 16px; background:var(--bg); }
+  .pairing-role .rolelabel{
+    font-size:0.68rem; font-weight:700; letter-spacing:0.05em; text-transform:uppercase;
+    color:var(--accent); margin:0 0 6px;
+  }
+  .pairing-role .rolefont{ font-size:0.8rem; color:var(--muted2); margin:0 0 8px; }
+  .pairing-role .rolesample{ margin:0; color:var(--text); }
+  .role-header .rolesample{ font-size:1.5rem; line-height:1.25; }
+  .role-body .rolesample{ font-size:0.95rem; line-height:1.6; }
+  .role-subtext .rolesample{ font-size:0.8rem; color:var(--muted2); line-height:1.5; }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#129520; Mike&rsquo;s Pitch Deck Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="video-to-gif.html">Video &rarr; GIF</a>
+      <a href="webp-to-jpg.html">WebP &rarr; JPG</a>
+      <a href="ai-photo-upscaler.html">AI Photo Upscaler <span class="badge-wip">WIP</span></a>
+      <a href="deck-generator.html">Deck Generator <span class="badge-wip">WIP</span></a>
+      <a href="pitch-builder.html">Pitch Builder <span class="badge-wip">WIP</span></a>
+      <a href="font-match-finder.html" class="active">Font Match Finder <span class="badge-wip">WIP</span></a>
+    </nav>
+  </div>
+</header>
+<div class="app">
+  <header>
+    <h1>Font Match Finder <span class="badge-wip">WIP</span></h1>
+    <p class="subtitle">Upload a single font sample, or a screenshot of an existing design that already combines a few (a slide, a poster, a moodboard). Claude identifies each distinct font, matches it to the closest Google Font, and builds a header/body/subtext pairing you can replicate in Google Slides.</p>
+  </header>
+
+  <div class="note" style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 16px; font-size:0.85rem; color:var(--muted2); margin-bottom:20px;">
+    Your image is sent to a small proxy server (not directly to Claude) so the API key never has to live in this page. Nothing else about the image is stored anywhere.
+  </div>
+
+  <section class="card dropzone" id="dropzone">
+    <input type="file" id="fileInput" accept="image/*" hidden>
+    <button class="btn primary" id="chooseFileBtn" type="button">Choose an image</button>
+    <p class="hint">or drag &amp; drop a font sample or design screenshot here</p>
+    <span class="filename" id="fileName"></span>
+    <div id="previewWrap" hidden>
+      <img id="previewImg" alt="Uploaded font sample">
+      <div class="meta" id="previewMeta"></div>
+    </div>
+  </section>
+
+  <section class="card" id="controlsSection" hidden>
+    <div class="action-row">
+      <button class="btn" id="resetBtn" type="button">Choose a different image</button>
+      <button class="btn primary large" id="analyzeBtn" type="button">Find matches</button>
+    </div>
+    <div class="progress-wrap" id="progressWrap" hidden>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:100%;"></div></div>
+      <div class="progress-status" id="progressStatus">Analyzing font&hellip;</div>
+    </div>
+    <div class="summary warn" id="errorMsg" hidden></div>
+  </section>
+
+  <section class="card" id="resultsSection" hidden>
+    <h2 style="margin-top:0;">What Claude sees</h2>
+    <p id="analysisText" style="color:var(--muted2); line-height:1.6;"></p>
+
+    <h2>Detected fonts &amp; matches</h2>
+    <div class="match-list" id="matchesList"></div>
+
+    <h2>Suggested pairing</h2>
+    <div class="pairing-grid" id="pairingGrid"></div>
+
+    <div id="fontNotice"></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+
+  // Filled in once the Cloudflare Worker proxy (worker/font-match-proxy.js) is deployed.
+  const PROXY_URL = "PLACEHOLDER_WORKER_URL";
+
+  const dropzone = $("dropzone"), fileInput = $("fileInput"), chooseFileBtn = $("chooseFileBtn"), fileNameEl = $("fileName");
+  const previewWrap = $("previewWrap"), previewImg = $("previewImg"), previewMeta = $("previewMeta");
+  const controlsSection = $("controlsSection"), resetBtn = $("resetBtn"), analyzeBtn = $("analyzeBtn");
+  const progressWrap = $("progressWrap"), progressStatus = $("progressStatus");
+  const errorMsg = $("errorMsg");
+  const resultsSection = $("resultsSection"), analysisText = $("analysisText"), matchesList = $("matchesList"), pairingGrid = $("pairingGrid"), fontNotice = $("fontNotice");
+
+  let base64Data = null, mediaType = null;
+  const loadedFonts = new Set();
+
+  // Until the Worker is deployed and its URL pasted in above, say so up front
+  // and disable the upload rather than letting someone pick a file and only
+  // then hit a failure.
+  const BACKEND_READY = !!PROXY_URL && PROXY_URL.indexOf("PLACEHOLDER") !== 0;
+  if (!BACKEND_READY) {
+    const notice = document.createElement("div");
+    notice.className = "summary warn";
+    notice.style.marginBottom = "20px";
+    notice.textContent =
+      "This tool isn't connected to its analysis backend yet, so uploads are " +
+      "disabled. Everything else on the page is finished and working.";
+    dropzone.parentNode.insertBefore(notice, dropzone);
+    dropzone.style.opacity = "0.5";
+    dropzone.style.pointerEvents = "none";
+    chooseFileBtn.disabled = true;
+  }
+
+  function showError(msg) {
+    errorMsg.hidden = false;
+    errorMsg.textContent = msg;
+  }
+  function clearError() {
+    errorMsg.hidden = true;
+    errorMsg.textContent = "";
+  }
+
+  chooseFileBtn.addEventListener("click", () => fileInput.click());
+  ["dragover"].forEach((evt) => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach((evt) => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+  dropzone.addEventListener("drop", (e) => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+  });
+
+  function handleFile(file) {
+    clearError();
+    if (!file.type.startsWith("image/")) {
+      showError("Please choose an image file (PNG, JPG, screenshot).");
+      return;
+    }
+    mediaType = file.type;
+    const reader = new FileReader();
+    reader.onload = () => {
+      base64Data = reader.result.split(",")[1];
+      previewImg.src = reader.result;
+      previewMeta.textContent = file.name + " · " + Math.round(file.size / 1024) + " KB";
+      previewWrap.hidden = false;
+      fileNameEl.textContent = file.name;
+      controlsSection.hidden = false;
+      resultsSection.hidden = true;
+    };
+    reader.onerror = () => showError("Could not read that file.");
+    reader.readAsDataURL(file);
+  }
+
+  resetBtn.addEventListener("click", () => {
+    base64Data = null;
+    mediaType = null;
+    fileInput.value = "";
+    previewWrap.hidden = true;
+    fileNameEl.textContent = "";
+    controlsSection.hidden = true;
+    resultsSection.hidden = true;
+    clearError();
+  });
+
+  function loadGoogleFont(fontName) {
+    if (!fontName || loadedFonts.has(fontName)) return;
+    loadedFonts.add(fontName);
+    const family = fontName.trim().replace(/\s+/g, "+");
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "https://fonts.googleapis.com/css2?family=" + family + ":wght@400;600;700&display=swap";
+    document.head.appendChild(link);
+  }
+  function specimenUrl(fontName) {
+    return "https://fonts.google.com/specimen/" + fontName.trim().replace(/\s+/g, "+");
+  }
+  function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str == null ? "" : str;
+    return div.innerHTML;
+  }
+
+  analyzeBtn.addEventListener("click", async () => {
+    if (!base64Data) return;
+    clearError();
+    analyzeBtn.disabled = true;
+    resetBtn.disabled = true;
+    resultsSection.hidden = true;
+    progressWrap.hidden = false;
+    progressStatus.textContent = "Analyzing font…";
+
+    try {
+      const resp = await fetch(PROXY_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mediaType: mediaType, base64Data: base64Data }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error((data && data.error) || "Request failed: " + resp.status);
+      }
+      renderResults(data);
+    } catch (err) {
+      console.error(err);
+      showError("Something went wrong analyzing this font: " + err.message);
+    } finally {
+      progressWrap.hidden = true;
+      analyzeBtn.disabled = false;
+      resetBtn.disabled = false;
+    }
+  });
+
+  function renderResults(data) {
+    analysisText.textContent = data.analysis || "";
+
+    matchesList.innerHTML = "";
+    (data.detected || []).forEach((d) => {
+      const m = d.match || {};
+      // A name the Worker couldn't find on Google Fonts is stripped rather than
+      // shipped, so skip it here and let the notice below explain why.
+      if (!m.name) return;
+      loadGoogleFont(m.name);
+      const div = document.createElement("div");
+      div.className = "match-card";
+      div.innerHTML =
+        '<div class="info">' +
+        (d.role && d.role !== "unknown" ? '<span class="roletag">' + escapeHtml(d.role) + "</span><br>" : "") +
+        '<p class="fontname">' + escapeHtml(m.name) + "</p>" +
+        '<p class="sample" style="font-family:\'' + escapeHtml(m.name) + '\', sans-serif;">Aa Bb Cc &mdash; The quick brown fox</p>' +
+        (d.analysis ? '<p class="desc">' + escapeHtml(d.analysis) + "</p>" : "") +
+        (m.reason ? '<p class="reason">' + escapeHtml(m.reason) + "</p>" : "") +
+        "</div>" +
+        '<div class="side">' +
+        (m.confidence ? '<span class="confidence">' + escapeHtml(m.confidence) + "</span>" : "") +
+        '<a class="btn small" href="' + specimenUrl(m.name) + '" target="_blank" rel="noopener">View on Google Fonts</a>' +
+        "</div>";
+      matchesList.appendChild(div);
+    });
+
+    pairingGrid.innerHTML = "";
+    const pairing = data.pairing || {};
+    const roles = [
+      { key: "header", label: "Header", cls: "role-header" },
+      { key: "body", label: "Body", cls: "role-body" },
+      { key: "subtext", label: "Subtext / Caption", cls: "role-subtext" },
+    ];
+    roles.forEach((role) => {
+      const r = pairing[role.key];
+      if (!r || !r.font) return;
+      loadGoogleFont(r.font);
+      const div = document.createElement("div");
+      div.className = "pairing-role " + role.cls;
+      div.innerHTML =
+        '<p class="rolelabel">' + role.label + "</p>" +
+        '<p class="rolefont">' + escapeHtml(r.font) + "</p>" +
+        '<p class="rolesample" style="font-family:\'' + escapeHtml(r.font) + '\', sans-serif;">' + escapeHtml(r.sample) + "</p>";
+      pairingGrid.appendChild(div);
+    });
+
+    // Every family above was checked against the live Google Fonts catalog by
+    // the proxy. Anything it couldn't find is surfaced here rather than being
+    // shown as a match that silently renders in a fallback face.
+    const f = data.fonts || {};
+    fontNotice.innerHTML = "";
+    if ((f.unmatched || []).length) {
+      const warn = document.createElement("div");
+      warn.className = "summary warn";
+      warn.style.marginTop = "16px";
+      warn.textContent =
+        "Claude suggested " + f.unmatched.join(", ") +
+        ", which " + (f.unmatched.length === 1 ? "isn't" : "aren't") +
+        " on Google Fonts, so " + (f.unmatched.length === 1 ? "it was" : "they were") +
+        " left out.";
+      fontNotice.appendChild(warn);
+    }
+    if (f.unverified) {
+      const note = document.createElement("div");
+      note.className = "summary";
+      note.style.marginTop = "16px";
+      note.textContent = "The Google Fonts catalog was unreachable, so these names weren't verified.";
+      fontNotice.appendChild(note);
+    }
+
+    resultsSection.hidden = false;
+    resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+})();
+</script>
+</body>
+</html>
