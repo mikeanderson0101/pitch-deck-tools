@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Video Review</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* This tool needs more width than the converter pages. */
+  .app.wide{ max-width:1180px; }
+
+  .layout{ display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:20px; align-items:start; }
+  @media (max-width:900px){ .layout{ grid-template-columns:1fr; } }
+
+  /* ---- Version bar ---- */
+  .versionbar{
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;
+    padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:var(--card);
+  }
+  .versionbar .label{
+    font-size:0.72rem; font-weight:700; color:var(--muted2); text-transform:uppercase;
+    letter-spacing:0.05em;
+  }
+  .versionbar select{
+    padding:8px 10px; border-radius:7px; border:1px solid var(--border); background:var(--bg);
+    color:var(--text); font-size:0.9rem; font-weight:600; max-width:340px;
+  }
+  .versionbar .shotname{
+    border:none; background:none; color:var(--text); font-size:1.02rem; font-weight:700;
+    padding:4px 6px; border-radius:6px; min-width:120px; flex:1; max-width:260px;
+  }
+  .versionbar .shotname:hover, .versionbar .shotname:focus{
+    background:var(--bg); outline:1px solid var(--border);
+  }
+
+  /* ---- Video stage: canvas sits exactly on top of the picture ---- */
+  .stage{
+    position:relative; width:100%; background:#000; border-radius:10px; overflow:hidden;
+    line-height:0;
+  }
+  .stage video{ width:100%; height:100%; display:block; }
+  .stage canvas{
+    position:absolute; inset:0; width:100%; height:100%; touch-action:none;
+    pointer-events:none; cursor:crosshair;
+  }
+  .stage.drawing canvas{ pointer-events:auto; }
+  .stage.drawing{ outline:2px solid var(--accent); outline-offset:2px; }
+  .stage-flag{
+    position:absolute; left:10px; top:10px; z-index:2; font-size:0.72rem; font-weight:700;
+    background:rgba(0,0,0,0.66); color:#fff; padding:4px 9px; border-radius:20px; line-height:1.4;
+    backdrop-filter:blur(3px);
+  }
+
+  /* ---- Transport ---- */
+  .transport{ display:flex; align-items:center; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .transport .time{
+    font-variant-numeric:tabular-nums; font-size:0.85rem; color:var(--muted2); font-weight:600;
+    min-width:118px;
+  }
+  .icon-btn{
+    border:1px solid var(--border); background:var(--bg); color:var(--text); border-radius:7px;
+    padding:7px 11px; font-size:0.85rem; font-weight:600; cursor:pointer; line-height:1;
+  }
+  .icon-btn:hover{ border-color:var(--accent); }
+  .icon-btn:disabled{ opacity:0.4; cursor:not-allowed; }
+
+  /* ---- Timeline with note markers ---- */
+  .timeline{ position:relative; margin-top:12px; padding:9px 0 16px; cursor:pointer; touch-action:none; }
+  .tl-track{ height:6px; background:var(--track); border-radius:3px; position:relative; overflow:hidden; }
+  .tl-buffer{ position:absolute; inset:0 auto 0 0; width:0%; background:var(--border); }
+  .tl-fill{ position:absolute; inset:0 auto 0 0; width:0%; background:var(--accent); }
+  .tl-head{
+    position:absolute; top:4px; width:14px; height:14px; margin-left:-7px; border-radius:50%;
+    background:var(--accent); border:2px solid var(--card); pointer-events:none;
+  }
+  .tl-marker{
+    position:absolute; top:0; width:14px; height:24px; margin-left:-7px; padding:0; border:none;
+    background:none; cursor:pointer;
+  }
+  .tl-marker::after{
+    content:""; display:block; width:10px; height:10px; margin:0 auto; border-radius:50% 50% 50% 0;
+    transform:rotate(-45deg); background:var(--muted2); border:2px solid var(--card);
+  }
+  .tl-marker.st-wip::after{ background:var(--wip); }
+  .tl-marker.st-done::after{ background:var(--ok); }
+  .tl-marker.carried::after{ opacity:0.55; width:8px; height:8px; }
+  .tl-marker.active::after{ background:var(--accent); transform:rotate(-45deg) scale(1.3); opacity:1; }
+
+  /* ---- Pen toolbar ---- */
+  .pentools{
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; padding:10px 12px;
+    border:1px solid var(--border); border-radius:9px; background:var(--bg);
+  }
+  .pentools .label{ font-size:0.78rem; font-weight:700; color:var(--muted2); text-transform:uppercase; letter-spacing:0.04em; }
+  .swatches{ display:flex; gap:6px; }
+  .swatch{
+    width:22px; height:22px; border-radius:50%; border:2px solid transparent; cursor:pointer; padding:0;
+    box-shadow:0 0 0 1px var(--border);
+  }
+  .swatch.active{ border-color:var(--text); }
+  .pentools input[type=range]{ width:90px; }
+
+  /* ---- Composer ---- */
+  .composer textarea{
+    width:100%; min-height:76px; resize:vertical; padding:10px; border-radius:8px;
+    border:1px solid var(--border); background:var(--bg); color:var(--text);
+    font:inherit; font-size:0.9rem;
+  }
+  .composer .row{ display:flex; gap:10px; margin-top:10px; align-items:center; flex-wrap:wrap; }
+  .composer .row .btn{ flex:0 0 auto; }
+  .composer .stamp{
+    font-size:0.82rem; color:var(--muted2); font-weight:600; font-variant-numeric:tabular-nums;
+    margin-right:auto;
+  }
+
+  /* ---- Notes list ---- */
+  .notes-head{ display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+  .notes-head h2{ font-size:0.95rem; margin:0; }
+  .notes-head select{
+    margin-left:auto; padding:5px 8px; border-radius:6px; border:1px solid var(--border);
+    background:var(--bg); color:var(--text); font-size:0.78rem; font-weight:600;
+  }
+  .tally{ font-size:0.76rem; color:var(--muted2); margin:0 0 12px; line-height:1.5; }
+  .tally b{ color:var(--text); font-weight:700; }
+  .comments{ display:flex; flex-direction:column; gap:10px; max-height:620px; overflow-y:auto; }
+  .comment{
+    border:1px solid var(--border); border-left:3px solid var(--muted2); border-radius:9px;
+    padding:11px 13px; background:var(--bg); cursor:pointer;
+  }
+  .comment.st-wip{ border-left-color:var(--wip); }
+  .comment.st-done{ border-left-color:var(--ok); }
+  .comment.carried{ background:transparent; border-style:dashed; border-left-style:solid; }
+  .comment:hover{ border-color:var(--accent); }
+  .comment.active{ border-color:var(--accent); background:color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+  .comment .chead{ display:flex; align-items:center; gap:7px; margin-bottom:5px; flex-wrap:wrap; }
+  .comment .ctime{
+    font-variant-numeric:tabular-nums; font-weight:700; font-size:0.8rem; color:var(--accent);
+    background:color-mix(in srgb, var(--accent) 12%, transparent); border-radius:4px; padding:1px 6px;
+  }
+  .comment .vtag{
+    font-size:0.68rem; font-weight:700; letter-spacing:0.03em; color:var(--muted2);
+    border:1px solid var(--border); border-radius:4px; padding:1px 5px;
+  }
+  .comment.carried .vtag{ color:var(--wip); border-color:var(--wip); }
+  .comment .cwho{ font-size:0.8rem; font-weight:600; color:var(--muted2); }
+  .comment .cink{ font-size:0.72rem; color:var(--wip); font-weight:700; }
+  .comment .cbody{ font-size:0.88rem; line-height:1.5; margin:0 0 8px; white-space:pre-wrap; word-break:break-word; }
+  .comment .cfoot{ display:flex; align-items:center; gap:8px; }
+  .comment .cstatus{
+    padding:4px 7px; border-radius:6px; border:1px solid var(--border); background:var(--card);
+    color:var(--text); font-size:0.76rem; font-weight:600; cursor:pointer;
+  }
+  .comment .cdel{
+    border:none; background:none; color:var(--muted2); cursor:pointer; font-size:0.74rem;
+    padding:2px 4px; margin-left:auto; font-weight:600;
+  }
+  .comment .cdel:hover{ color:var(--danger); }
+  .empty{ color:var(--muted2); font-size:0.87rem; line-height:1.5; margin:0; }
+
+  /* ---- Share panel ---- */
+  .sharebox{ display:flex; gap:8px; margin-top:12px; }
+  .sharebox input{
+    flex:1; padding:9px 10px; border-radius:7px; border:1px solid var(--border);
+    background:var(--bg); color:var(--text); font-size:0.85rem;
+  }
+  .side-title{ font-size:0.95rem; margin:0 0 12px; }
+  .card.tight{ padding:16px 18px; }
+  .kbd{
+    font-size:0.72rem; border:1px solid var(--border); border-bottom-width:2px; border-radius:4px;
+    padding:1px 5px; background:var(--bg); font-family:inherit; font-weight:600;
+  }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#128172; Feedback Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="video-review.html" class="active">Video Review</a>
+    </nav>
+  </div>
+</header>
+
+<div class="app wide">
+  <header>
+    <h1>Video Review</h1>
+    <p class="subtitle" id="subtitle">One shot, every version, all the feedback in one place. Scrub to the moment, scribble on the frame, pin a note to that timecode. Notes stay open across versions until someone marks them done &mdash; so nobody has to diff v1 against v2 by hand.</p>
+  </header>
+
+  <div class="summary warn" id="banner" hidden></div>
+
+  <!-- ===== 1. Pick a video ===== -->
+  <section class="card dropzone" id="dropSection">
+    <input type="file" id="fileInput" accept="video/*" hidden>
+    <button class="btn primary" id="chooseFileBtn" type="button">Choose a video</button>
+    <p class="hint">or drag &amp; drop it here &mdash; it stays on your machine until you publish</p>
+    <span class="filename" id="fileName"></span>
+  </section>
+
+  <!-- ===== 2. Review ===== -->
+  <section id="reviewSection" hidden>
+    <div class="versionbar">
+      <span class="label">Shot</span>
+      <input type="text" class="shotname" id="shotName" placeholder="Name this shot" maxlength="80">
+      <span class="label">Version</span>
+      <select id="versionSelect"></select>
+      <input type="file" id="versionInput" accept="video/*" hidden>
+      <button class="icon-btn" id="addVersionBtn" type="button">+ Add version</button>
+    </div>
+
+    <div class="layout">
+      <div>
+        <div class="card">
+          <div class="stage" id="stage">
+            <span class="stage-flag" id="stageFlag" hidden></span>
+            <video id="video" playsinline preload="metadata"></video>
+            <canvas id="canvas"></canvas>
+          </div>
+
+          <div class="transport">
+            <button class="icon-btn" id="playBtn" type="button" title="Play / pause (space)">&#9654; Play</button>
+            <button class="icon-btn" id="prevFrameBtn" type="button" title="Back one frame (&larr;)">&#8249;</button>
+            <button class="icon-btn" id="nextFrameBtn" type="button" title="Forward one frame (&rarr;)">&#8250;</button>
+            <span class="time" id="timeLabel">0:00.00 / 0:00.00</span>
+            <button class="btn primary small" id="addNoteBtn" type="button" style="margin-left:auto;">Add note here</button>
+          </div>
+
+          <div class="timeline" id="timeline">
+            <div class="tl-track">
+              <div class="tl-buffer" id="tlBuffer"></div>
+              <div class="tl-fill" id="tlFill"></div>
+            </div>
+            <div class="tl-head" id="tlHead" style="left:0%;"></div>
+            <div id="tlMarkers"></div>
+          </div>
+
+          <!-- Pen tools + note box, shown only while composing -->
+          <div id="composeWrap" hidden>
+            <div class="pentools">
+              <span class="label">Pen</span>
+              <div class="swatches" id="swatches"></div>
+              <input type="range" id="penWidth" min="2" max="14" step="1" value="5" title="Pen size">
+              <button class="icon-btn" id="undoBtn" type="button">Undo</button>
+              <button class="icon-btn" id="clearBtn" type="button">Clear</button>
+              <span class="hint" style="margin:0;">Draw straight on the frame</span>
+            </div>
+            <div class="composer" style="margin-top:12px;">
+              <textarea id="noteText" placeholder="What needs to change at this moment?"></textarea>
+              <div class="row">
+                <span class="stamp" id="noteStamp"></span>
+                <button class="btn" id="cancelNoteBtn" type="button">Cancel</button>
+                <button class="btn primary" id="saveNoteBtn" type="button">Save note</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card tight">
+          <div class="notes-head">
+            <h2>Notes</h2>
+            <select id="filterSelect" title="Which notes to show">
+              <option value="open">Open notes, all versions</option>
+              <option value="this">This version only</option>
+              <option value="all">Everything</option>
+            </select>
+          </div>
+          <p class="tally" id="tally"></p>
+          <div class="comments" id="commentList"></div>
+        </div>
+
+        <div class="card tight">
+          <h2 class="side-title">You</h2>
+          <div class="field">
+            <input type="text" id="authorInput" placeholder="Your name" maxlength="40">
+          </div>
+          <p class="hint">Shown next to your notes. Saved in this browser only.</p>
+        </div>
+
+        <div class="card tight" id="shareCard">
+          <h2 class="side-title">Share</h2>
+          <div id="publishWrap">
+            <p class="empty" id="publishBlurb">Publishing uploads every version and note, then hands you one link the whole team can open.</p>
+            <button class="btn primary large" id="publishBtn" type="button">Publish &amp; get link</button>
+            <div class="progress-wrap" id="upWrap" hidden>
+              <div class="progress-bar"><div class="progress-fill" id="upFill"></div></div>
+              <div class="progress-status" id="upStatus">Uploading&hellip;</div>
+            </div>
+          </div>
+          <div id="linkWrap" hidden>
+            <p class="empty">Anyone with this link can watch every version and comment.</p>
+            <div class="sharebox">
+              <input type="text" id="shareUrl" readonly>
+              <button class="btn" id="copyBtn" type="button">Copy</button>
+            </div>
+          </div>
+          <div class="action-row" style="margin-top:14px;">
+            <button class="btn small" id="exportBtn" type="button">Export notes</button>
+            <button class="btn small" id="importBtn" type="button">Import</button>
+            <input type="file" id="importInput" accept="application/json,.json" hidden>
+          </div>
+        </div>
+
+        <div class="card tight">
+          <h2 class="side-title">Shortcuts</h2>
+          <p class="empty">
+            <span class="kbd">space</span> play/pause &middot;
+            <span class="kbd">&larr;</span><span class="kbd">&rarr;</span> step a frame &middot;
+            <span class="kbd">N</span> new note &middot;
+            <span class="kbd">Esc</span> cancel
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+
+  // Filled in once the Cloudflare Worker (worker/video-review-api.js) is deployed.
+  const API_BASE = "PLACEHOLDER_WORKER_URL";
+  const BACKEND_READY = !!API_BASE && API_BASE.indexOf("PLACEHOLDER") !== 0;
+
+  // R2 rejects multipart parts under 5 MiB (last part excepted), so anything at
+  // or below one part goes up as a single PUT instead.
+  const PART_SIZE = 8 * 1024 * 1024;
+  const ASSUMED_FPS = 30;          // only used for the frame-step buttons
+  const NEAR = 0.35;               // seconds either side of a note that reveal its drawing
+  const COLORS = ["#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#ffffff", "#000000"];
+
+  const STATUSES = [
+    { k: "open", label: "Not begun" },
+    { k: "wip",  label: "In progress" },
+    { k: "done", label: "Complete" },
+  ];
+
+  const video = $("video"), canvas = $("canvas"), stage = $("stage"), ctx = canvas.getContext("2d");
+
+  // ---- State -------------------------------------------------------------
+  // A shot holds many versions; a note belongs to the version it was made on
+  // but stays visible on later ones until it is marked complete.
+  let shotId = null;               // set once published, or when opened from a share link
+  let shotTitle = "";
+  let versions = [];               // {n, name, file, url, duration}
+  let activeV = 1;
+  let notes = [];                  // {id, v, t, text, author, strokes, status, createdAt}
+  let composing = false;
+  let strokes = [];                // drawing being composed
+  let current = null;              // stroke in progress
+  let selectedId = null;
+  let penColor = COLORS[0], penSize = 5;
+  let scrubbing = false;
+  let filterMode = "open";
+
+  // ---- Small helpers -----------------------------------------------------
+  function fmt(t) {
+    if (!isFinite(t) || t < 0) t = 0;
+    const m = Math.floor(t / 60), s = Math.floor(t % 60), cs = Math.floor((t % 1) * 100);
+    return m + ":" + String(s).padStart(2, "0") + "." + String(cs).padStart(2, "0");
+  }
+  function banner(msg, warn) {
+    const el = $("banner");
+    el.textContent = msg;
+    el.className = warn === false ? "summary" : "summary warn";
+    el.hidden = !msg;
+  }
+  function uid() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    return "c" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+  function author() { return ($("authorInput").value || "").trim() || "Anonymous"; }
+  function activeVersion() { return versions.find((v) => v.n === activeV); }
+
+  // Per-shot record of which notes this browser created, so only their author
+  // is offered a delete button.
+  function secretStore(id) {
+    try { return JSON.parse(localStorage.getItem("vr-secrets-" + id) || "{}"); }
+    catch (e) { return {}; }
+  }
+  function rememberSecret(id, noteId, secret) {
+    const s = secretStore(id);
+    s[noteId] = secret;
+    try { localStorage.setItem("vr-secrets-" + id, JSON.stringify(s)); } catch (e) {}
+  }
+
+  // ---- Canvas sizing -----------------------------------------------------
+  // Strokes are stored as fractions of the frame (0..1), so the same note
+  // redraws correctly at any player size, on any screen — and over any version.
+  function sizeCanvas() {
+    const r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    redraw();
+  }
+  function fitStage() {
+    if (video.videoWidth && video.videoHeight) {
+      stage.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
+    }
+    const ver = activeVersion();
+    if (ver && video.duration) { ver.duration = video.duration; paintVersionSelect(); }
+    sizeCanvas();
+    paintMarkers();
+  }
+
+  function drawStrokes(list, faded) {
+    const r = stage.getBoundingClientRect();
+    ctx.clearRect(0, 0, r.width, r.height);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.globalAlpha = faded ? 0.5 : 1;
+    for (const s of list || []) {
+      if (!s.p || s.p.length === 0) continue;
+      ctx.strokeStyle = s.c;
+      ctx.lineWidth = s.w * (r.width / 1000) * 1.4;   // scale pen with player size
+      ctx.beginPath();
+      ctx.moveTo(s.p[0][0] * r.width, s.p[0][1] * r.height);
+      for (let i = 1; i < s.p.length; i++) ctx.lineTo(s.p[i][0] * r.width, s.p[i][1] * r.height);
+      if (s.p.length === 1) ctx.lineTo(s.p[0][0] * r.width + 0.1, s.p[0][1] * r.height);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  function redraw() {
+    if (composing) { flag(null); return drawStrokes(strokes); }
+    const c = notes.find((x) => x.id === selectedId);
+    // A note drawn on v1, shown over v2, is dimmed and labelled — it is a
+    // reference to a different picture, not an annotation of this one.
+    const carried = c && c.v !== activeV;
+    drawStrokes(c ? c.strokes : [], carried);
+    flag(carried ? "Drawing from v" + c.v : null);
+  }
+  function flag(text) {
+    const el = $("stageFlag");
+    el.textContent = text || "";
+    el.hidden = !text;
+  }
+
+  // ---- Drawing input -----------------------------------------------------
+  function pointFrom(e) {
+    const r = canvas.getBoundingClientRect();
+    return [
+      Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+      Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
+    ];
+  }
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!composing) return;
+    canvas.setPointerCapture(e.pointerId);
+    current = { c: penColor, w: penSize, p: [pointFrom(e)] };
+    strokes.push(current);
+    redraw();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!composing || !current) return;
+    current.p.push(pointFrom(e));
+    redraw();
+  });
+  function endStroke() { current = null; }
+  canvas.addEventListener("pointerup", endStroke);
+  canvas.addEventListener("pointercancel", endStroke);
+
+  // ---- Versions ----------------------------------------------------------
+  function paintVersionSelect() {
+    const sel = $("versionSelect");
+    sel.textContent = "";
+    for (const v of versions) {
+      const open = notes.filter((n) => n.v === v.n && n.status !== "done").length;
+      const o = document.createElement("option");
+      o.value = String(v.n);
+      o.textContent = "v" + v.n + " — " + v.name + (open ? "  (" + open + " open)" : "");
+      if (v.n === activeV) o.selected = true;
+      sel.appendChild(o);
+    }
+  }
+
+  function switchVersion(n) {
+    const ver = versions.find((v) => v.n === n);
+    if (!ver) return;
+    if (composing) cancelCompose();
+    activeV = n;
+    selectedId = null;
+    video.src = ver.url;
+    video.load();
+    paintVersionSelect();
+    paintNotes();
+    redraw();
+  }
+  $("versionSelect").addEventListener("change", (e) => switchVersion(Number(e.target.value)));
+
+  function addVersionLocal(file) {
+    const n = versions.length ? Math.max(...versions.map((v) => v.n)) + 1 : 1;
+    versions.push({ n, name: file.name, file, url: URL.createObjectURL(file), duration: 0 });
+    return n;
+  }
+
+  $("addVersionBtn").addEventListener("click", () => $("versionInput").click());
+  $("versionInput").addEventListener("change", async () => {
+    const file = $("versionInput").files[0];
+    $("versionInput").value = "";
+    if (!file) return;
+    if (!/^video\//.test(file.type)) { banner("That doesn't look like a video file."); return; }
+    banner("");
+
+    if (!shotId) {                       // still local — just hold it in memory
+      switchVersion(addVersionLocal(file));
+      return;
+    }
+    // Published already: upload the new version, then switch to it.
+    const btn = $("addVersionBtn");
+    btn.disabled = true;
+    try {
+      upProgress(3, "Adding version…");
+      const created = await api("/api/shots/" + shotId + "/versions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: file.name, contentType: file.type || "video/mp4", size: file.size })
+      });
+      await uploadVideo(shotId, created.version, file);
+      versions.push({
+        n: created.version, name: file.name, file: null,
+        url: API_BASE + "/v/" + shotId + "/" + created.version, duration: 0
+      });
+      upProgress(100, "v" + created.version + " added.");
+      setTimeout(() => { $("upWrap").hidden = true; }, 1500);
+      switchVersion(created.version);
+    } catch (e) {
+      banner("Couldn't add that version: " + (e.message || e));
+      $("upWrap").hidden = true;
+    }
+    btn.disabled = false;
+  });
+
+  // ---- Loading the first video ------------------------------------------
+  function loadFirstFile(file) {
+    if (!file) return;
+    if (!/^video\//.test(file.type)) { banner("That doesn't look like a video file."); return; }
+    banner("");
+    const n = addVersionLocal(file);
+    activeV = n;
+    shotTitle = file.name.replace(/\.[^.]+$/, "");
+    $("shotName").value = shotTitle;
+    video.src = versions[0].url;
+    $("fileName").textContent = file.name;
+    $("dropSection").hidden = true;
+    $("reviewSection").hidden = false;
+    paintVersionSelect();
+    paintNotes();
+    setTimeout(fitStage, 0);
+  }
+
+  const fileInput = $("fileInput"), dropSection = $("dropSection");
+  $("chooseFileBtn").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => loadFirstFile(fileInput.files[0]));
+  ["dragenter", "dragover"].forEach((ev) =>
+    dropSection.addEventListener(ev, (e) => { e.preventDefault(); dropSection.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach((ev) =>
+    dropSection.addEventListener(ev, (e) => { e.preventDefault(); dropSection.classList.remove("dragover"); }));
+  dropSection.addEventListener("drop", (e) => {
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) loadFirstFile(e.dataTransfer.files[0]);
+  });
+
+  $("shotName").addEventListener("change", async () => {
+    shotTitle = $("shotName").value.trim();
+    if (!shotId) return;
+    try {
+      await fetch(API_BASE + "/api/shots/" + shotId, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: shotTitle })
+      });
+    } catch (e) { banner("Couldn't save the shot name."); }
+  });
+
+  video.addEventListener("loadedmetadata", fitStage);
+  window.addEventListener("resize", sizeCanvas);
+
+  // ---- Transport ---------------------------------------------------------
+  const playBtn = $("playBtn");
+  function togglePlay() { if (video.paused) video.play().catch(() => {}); else video.pause(); }
+  playBtn.addEventListener("click", togglePlay);
+  video.addEventListener("play", () => { playBtn.innerHTML = "&#10073;&#10073; Pause"; });
+  video.addEventListener("pause", () => { playBtn.innerHTML = "&#9654; Play"; });
+  video.addEventListener("click", togglePlay);
+
+  function step(dir) {
+    video.pause();
+    video.currentTime = Math.min(video.duration || 0,
+      Math.max(0, video.currentTime + dir / ASSUMED_FPS));
+  }
+  $("prevFrameBtn").addEventListener("click", () => step(-1));
+  $("nextFrameBtn").addEventListener("click", () => step(1));
+
+  video.addEventListener("timeupdate", onTime);
+  video.addEventListener("seeked", onTime);
+  video.addEventListener("progress", paintBuffer);
+
+  function onTime() {
+    const d = video.duration || 0, t = video.currentTime || 0;
+    $("timeLabel").textContent = fmt(t) + " / " + fmt(d);
+    const pct = d ? (t / d) * 100 : 0;
+    $("tlFill").style.width = pct + "%";
+    $("tlHead").style.left = pct + "%";
+    if (!composing) {
+      // Reveal a note's drawing as the playhead reaches it. Notes on the
+      // current version win over carried-over ones at the same moment.
+      const vis = visibleNotes();
+      let near = null;
+      for (const c of vis) {
+        if (Math.abs(c.t - t) > NEAR) continue;
+        if (!near) near = c;
+        else if (c.v === activeV && near.v !== activeV) near = c;
+      }
+      const id = near ? near.id : null;
+      if (id !== selectedId) { selectedId = id; redraw(); paintNotes(); }
+    }
+  }
+  function paintBuffer() {
+    const d = video.duration || 0;
+    if (!d || !video.buffered.length) return;
+    $("tlBuffer").style.width = (video.buffered.end(video.buffered.length - 1) / d) * 100 + "%";
+  }
+
+  // ---- Timeline scrubbing -----------------------------------------------
+  const timeline = $("timeline");
+  function seekFromEvent(e) {
+    const r = timeline.getBoundingClientRect();
+    const pct = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    if (video.duration) video.currentTime = pct * video.duration;
+  }
+  timeline.addEventListener("pointerdown", (e) => {
+    if (e.target.classList.contains("tl-marker")) return;
+    scrubbing = true;
+    timeline.setPointerCapture(e.pointerId);
+    seekFromEvent(e);
+  });
+  timeline.addEventListener("pointermove", (e) => { if (scrubbing) seekFromEvent(e); });
+  timeline.addEventListener("pointerup", () => { scrubbing = false; });
+
+  function paintMarkers() {
+    const d = video.duration || 0, host = $("tlMarkers");
+    host.textContent = "";
+    if (!d) return;
+    for (const c of visibleNotes()) {
+      if (c.t > d) continue;                       // shorter cut than the note's version
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tl-marker st-" + c.status +
+                    (c.v !== activeV ? " carried" : "") +
+                    (c.id === selectedId ? " active" : "");
+      b.style.left = (c.t / d) * 100 + "%";
+      b.title = "v" + c.v + " " + fmt(c.t) + " — " + (c.text || "").slice(0, 60);
+      b.addEventListener("click", (e) => { e.stopPropagation(); goToNote(c.id); });
+      host.appendChild(b);
+    }
+  }
+
+  // ---- Notes -------------------------------------------------------------
+  function sortNotes() { notes.sort((a, b) => a.t - b.t || a.v - b.v); }
+
+  // The heart of the versioning idea: on v2 you see v2's own notes plus
+  // anything still open from every earlier version.
+  function visibleNotes() {
+    if (filterMode === "all") return notes;
+    if (filterMode === "this") return notes.filter((c) => c.v === activeV);
+    return notes.filter((c) => c.v === activeV || (c.v < activeV && c.status !== "done"));
+  }
+
+  function goToNote(id) {
+    const c = notes.find((x) => x.id === id);
+    if (!c) return;
+    video.pause();
+    video.currentTime = Math.min(c.t, (video.duration || c.t));
+    selectedId = id;
+    redraw(); paintNotes();
+  }
+
+  async function setStatus(id, status) {
+    const c = notes.find((x) => x.id === id);
+    if (!c) return;
+    const previous = c.status;
+    c.status = status;
+    paintNotes(); paintVersionSelect();
+    if (!shotId) return;
+    try {
+      const res = await fetch(API_BASE + "/api/shots/" + shotId + "/notes/" + id, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status })
+      });
+      if (!res.ok) throw new Error("status not saved");
+    } catch (e) {
+      c.status = previous;
+      paintNotes(); paintVersionSelect();
+      banner("Couldn't save that status change — you may be offline.");
+    }
+  }
+
+  function paintNotes() {
+    const host = $("commentList");
+    host.textContent = "";
+    const vis = visibleNotes();
+
+    const counts = { open: 0, wip: 0, done: 0 };
+    for (const c of vis) counts[c.status] = (counts[c.status] || 0) + 1;
+    $("tally").innerHTML = vis.length
+      ? "<b>" + counts.open + "</b> not begun &middot; <b>" + counts.wip +
+        "</b> in progress &middot; <b>" + counts.done + "</b> complete"
+      : "";
+
+    if (!vis.length) {
+      const p = document.createElement("p");
+      p.className = "empty";
+      p.textContent = filterMode === "this"
+        ? "No notes on this version yet."
+        : "No notes yet. Scrub to a moment and hit “Add note here”.";
+      host.appendChild(p);
+      paintMarkers();
+      return;
+    }
+
+    const secrets = shotId ? secretStore(shotId) : {};
+    for (const c of vis) {
+      const carried = c.v !== activeV;
+      const el = document.createElement("div");
+      el.className = "comment st-" + c.status + (carried ? " carried" : "") +
+                     (c.id === selectedId ? " active" : "");
+      el.addEventListener("click", () => goToNote(c.id));
+
+      const head = document.createElement("div");
+      head.className = "chead";
+      const time = document.createElement("span");
+      time.className = "ctime";
+      time.textContent = fmt(c.t);
+      head.appendChild(time);
+
+      const vtag = document.createElement("span");
+      vtag.className = "vtag";
+      vtag.textContent = "v" + c.v;
+      vtag.title = carried ? "Raised on v" + c.v + ", still open" : "Raised on this version";
+      head.appendChild(vtag);
+
+      const who = document.createElement("span");
+      who.className = "cwho";
+      who.textContent = c.author || "Anonymous";
+      head.appendChild(who);
+
+      if (c.strokes && c.strokes.length) {
+        const ink = document.createElement("span");
+        ink.className = "cink";
+        ink.textContent = "✎";
+        ink.title = "Has a drawing";
+        head.appendChild(ink);
+      }
+      el.appendChild(head);
+
+      if (c.text) {
+        const body = document.createElement("p");
+        body.className = "cbody";
+        body.textContent = c.text;
+        el.appendChild(body);
+      }
+
+      const foot = document.createElement("div");
+      foot.className = "cfoot";
+      const sel = document.createElement("select");
+      sel.className = "cstatus";
+      for (const s of STATUSES) {
+        const o = document.createElement("option");
+        o.value = s.k;
+        o.textContent = s.label;
+        if (c.status === s.k) o.selected = true;
+        sel.appendChild(o);
+      }
+      sel.addEventListener("click", (e) => e.stopPropagation());
+      sel.addEventListener("change", (e) => { e.stopPropagation(); setStatus(c.id, e.target.value); });
+      foot.appendChild(sel);
+
+      // Only the browser that wrote a note (local, or holding its secret)
+      // gets to remove it. Status, by contrast, is everyone's to change.
+      if (!shotId || secrets[c.id]) {
+        const del = document.createElement("button");
+        del.className = "cdel";
+        del.type = "button";
+        del.textContent = "Delete";
+        del.addEventListener("click", (e) => { e.stopPropagation(); removeNote(c.id); });
+        foot.appendChild(del);
+      }
+      el.appendChild(foot);
+      host.appendChild(el);
+    }
+    paintMarkers();
+  }
+
+  $("filterSelect").addEventListener("change", (e) => {
+    filterMode = e.target.value;
+    selectedId = null;
+    paintNotes(); redraw();
+  });
+
+  async function removeNote(id) {
+    const c = notes.find((x) => x.id === id);
+    if (!c) return;
+    if (shotId) {
+      const secret = secretStore(shotId)[id];
+      try {
+        await fetch(API_BASE + "/api/shots/" + shotId + "/notes/" + id +
+                    "?secret=" + encodeURIComponent(secret || ""), { method: "DELETE" });
+      } catch (e) { banner("Couldn't delete that note — you may be offline."); return; }
+    }
+    notes = notes.filter((x) => x.id !== id);
+    if (selectedId === id) selectedId = null;
+    redraw(); paintNotes(); paintVersionSelect();
+  }
+
+  // ---- Composing a note --------------------------------------------------
+  function startCompose() {
+    if (composing) return;
+    video.pause();
+    composing = true;
+    strokes = [];
+    selectedId = null;
+    stage.classList.add("drawing");
+    $("composeWrap").hidden = false;
+    $("noteStamp").textContent = "Pinned to v" + activeV + " at " + fmt(video.currentTime);
+    $("noteText").value = "";
+    $("noteText").focus();
+    redraw();
+  }
+  function cancelCompose() {
+    composing = false;
+    strokes = [];
+    current = null;
+    stage.classList.remove("drawing");
+    $("composeWrap").hidden = true;
+    redraw();
+  }
+  async function saveNote() {
+    const text = $("noteText").value.trim();
+    if (!text && !strokes.length) { banner("Add a note or a scribble first."); return; }
+    banner("");
+    const c = {
+      id: uid(), v: activeV, t: video.currentTime, text: text, author: author(),
+      strokes: strokes.slice(), status: "open", createdAt: Date.now()
+    };
+    notes.push(c);
+    sortNotes();
+    cancelCompose();
+    selectedId = c.id;
+    redraw(); paintNotes(); paintVersionSelect();
+
+    if (shotId) {
+      try {
+        const saved = await api("/api/shots/" + shotId + "/notes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(c)
+        });
+        rememberSecret(shotId, c.id, saved.secret);
+        paintNotes();
+      } catch (e) {
+        banner("That note is on screen but didn't reach the server — reload before trusting it.");
+      }
+    }
+  }
+  $("addNoteBtn").addEventListener("click", startCompose);
+  $("cancelNoteBtn").addEventListener("click", cancelCompose);
+  $("saveNoteBtn").addEventListener("click", saveNote);
+  $("undoBtn").addEventListener("click", () => { strokes.pop(); redraw(); });
+  $("clearBtn").addEventListener("click", () => { strokes = []; redraw(); });
+
+  // Pen swatches
+  const swatchHost = $("swatches");
+  COLORS.forEach((col, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "swatch" + (i === 0 ? " active" : "");
+    b.style.background = col;
+    b.addEventListener("click", () => {
+      penColor = col;
+      swatchHost.querySelectorAll(".swatch").forEach((s) => s.classList.remove("active"));
+      b.classList.add("active");
+    });
+    swatchHost.appendChild(b);
+  });
+  $("penWidth").addEventListener("input", (e) => { penSize = +e.target.value; });
+
+  // ---- Keyboard ----------------------------------------------------------
+  document.addEventListener("keydown", (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (e.key === "Escape" && composing) { cancelCompose(); return; }
+    if (typing) return;
+    if ($("reviewSection").hidden) return;
+    if (e.key === " ") { e.preventDefault(); togglePlay(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+    else if (e.key === "n" || e.key === "N") { e.preventDefault(); startCompose(); }
+  });
+
+  // ---- Author name -------------------------------------------------------
+  const authorInput = $("authorInput");
+  authorInput.value = localStorage.getItem("vr-author") || "";
+  authorInput.addEventListener("input", () => {
+    try { localStorage.setItem("vr-author", authorInput.value); } catch (e) {}
+  });
+
+  // ---- Export / import (works with no backend at all) --------------------
+  $("exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify({
+      version: 2,
+      shot: shotTitle,
+      versions: versions.map((v) => ({ n: v.n, name: v.name, duration: v.duration })),
+      notes: notes
+    }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (shotTitle || "review") + "-notes.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  $("importBtn").addEventListener("click", () => $("importInput").click());
+  $("importInput").addEventListener("change", async () => {
+    const f = $("importInput").files[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      const incoming = data.notes || data.comments;      // v1 exports said "comments"
+      if (!Array.isArray(incoming)) throw new Error("bad file");
+      notes = incoming.map((c) => Object.assign({ v: 1, status: "open", strokes: [] }, c));
+      sortNotes();
+      selectedId = null;
+      redraw(); paintNotes(); paintVersionSelect();
+      banner("Loaded " + notes.length + " notes.", false);
+    } catch (e) { banner("That file isn't a notes export."); }
+    $("importInput").value = "";
+  });
+
+  // ---- Publishing --------------------------------------------------------
+  function api(path, opts) {
+    return fetch(API_BASE + path, opts).then(async (r) => {
+      if (!r.ok) throw new Error((await r.text()) || r.status);
+      return r.json();
+    });
+  }
+  function upProgress(pct, msg) {
+    $("upWrap").hidden = false;
+    $("upFill").style.width = Math.round(pct) + "%";
+    $("upStatus").textContent = msg;
+  }
+
+  async function uploadVideo(id, vnum, file) {
+    const total = file.size;
+    if (total <= PART_SIZE) {
+      upProgress(10, "Uploading v" + vnum + "…");
+      const r = await fetch(API_BASE + "/api/shots/" + id + "/video?v=" + vnum, {
+        method: "PUT",
+        headers: { "content-type": file.type || "video/mp4" },
+        body: file
+      });
+      if (!r.ok) throw new Error("upload failed");
+      return;
+    }
+    // Bigger files go up in parts, both to dodge the Worker request-size cap
+    // and to give an honest progress bar.
+    const start = await api("/api/shots/" + id + "/upload/start?v=" + vnum, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ contentType: file.type || "video/mp4" })
+    });
+    const parts = [];
+    let sent = 0, n = 0;
+    for (let off = 0; off < total; off += PART_SIZE) {
+      n++;
+      const chunk = file.slice(off, Math.min(off + PART_SIZE, total));
+      const res = await api("/api/shots/" + id + "/upload/part?v=" + vnum + "&uploadId=" +
+                            encodeURIComponent(start.uploadId) + "&part=" + n, {
+        method: "PUT", body: chunk
+      });
+      parts.push({ partNumber: n, etag: res.etag });
+      sent += chunk.size;
+      upProgress((sent / total) * 90, "Uploading v" + vnum + "… " + Math.round((sent / total) * 100) + "%");
+    }
+    await api("/api/shots/" + id + "/upload/complete?v=" + vnum, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ uploadId: start.uploadId, parts: parts })
+    });
+  }
+
+  async function publish() {
+    if (!versions.length) { banner("Load a video first."); return; }
+    const btn = $("publishBtn");
+    btn.disabled = true;
+    banner("");
+    try {
+      upProgress(2, "Creating shot…");
+      const created = await api("/api/shots", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: $("shotName").value.trim() || shotTitle || "Untitled shot",
+          versions: versions.map((v) => ({
+            n: v.n, name: v.name, duration: v.duration,
+            contentType: v.file ? (v.file.type || "video/mp4") : "video/mp4",
+            size: v.file ? v.file.size : 0
+          }))
+        })
+      });
+
+      for (const v of versions) {
+        if (v.file) await uploadVideo(created.id, v.n, v.file);
+      }
+
+      upProgress(95, "Saving notes…");
+      for (const c of notes) {
+        const saved = await api("/api/shots/" + created.id + "/notes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(c)
+        });
+        rememberSecret(created.id, c.id, saved.secret);
+      }
+
+      shotId = created.id;
+      // Play from the server from now on, so every version behaves the same
+      // way here as it does for everyone opening the link.
+      for (const v of versions) {
+        if (v.url.startsWith("blob:")) URL.revokeObjectURL(v.url);
+        v.url = API_BASE + "/v/" + created.id + "/" + v.n;
+      }
+      const ver = activeVersion();
+      if (ver) video.src = ver.url;
+
+      upProgress(100, "Done.");
+      const url = location.origin + location.pathname + "?s=" + created.id;
+      $("shareUrl").value = url;
+      $("publishWrap").hidden = true;
+      $("linkWrap").hidden = false;
+      history.replaceState(null, "", "?s=" + created.id);
+      paintNotes();
+      startPolling(created.id);
+    } catch (e) {
+      banner("Publish failed: " + (e.message || e));
+      btn.disabled = false;
+      $("upWrap").hidden = true;
+    }
+  }
+  $("publishBtn").addEventListener("click", publish);
+  $("copyBtn").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("shareUrl").value);
+      $("copyBtn").textContent = "Copied";
+      setTimeout(() => { $("copyBtn").textContent = "Copy"; }, 1500);
+    } catch (e) { $("shareUrl").select(); }
+  });
+
+  // ---- Keeping a shared shot in sync ------------------------------------
+  // Everyone is on the same link at once, so poll for notes, statuses and
+  // versions other people add. KV is eventually consistent, so a note this
+  // browser just wrote can be missing from the server's answer for a moment —
+  // keep very recent local ones rather than letting them blink out.
+  function startPolling(id) {
+    setInterval(async () => {
+      if (composing || document.hidden) return;
+      let data;
+      try { data = await api("/api/shots/" + id); } catch (e) { return; }
+
+      const incoming = (data.notes || []).map((c) => Object.assign({ strokes: [], status: "open" }, c));
+      const seen = new Set(incoming.map((c) => c.id));
+      const fresh = Date.now() - 60000;
+      for (const c of notes) {
+        if (!seen.has(c.id) && (c.createdAt || 0) > fresh) incoming.push(c);
+      }
+      const before = notes.map((c) => c.id + ":" + c.status).sort().join(",");
+      const after = incoming.map((c) => c.id + ":" + c.status).sort().join(",");
+
+      let changed = false;
+      if (before !== after) { notes = incoming; sortNotes(); changed = true; }
+
+      // Someone may have posted a new version while this tab was open.
+      for (const v of (data.versions || [])) {
+        if (versions.some((x) => x.n === v.n)) continue;
+        versions.push({
+          n: v.n, name: v.name, file: null, duration: v.duration || 0,
+          url: API_BASE + "/v/" + id + "/" + v.n
+        });
+        changed = true;
+        banner("v" + v.n + " was just added — pick it from the version list.", false);
+      }
+      if (changed) { versions.sort((a, b) => a.n - b.n); paintNotes(); paintVersionSelect(); }
+    }, 15000);
+  }
+
+  // ---- Opening a shared shot --------------------------------------------
+  async function openShared(id) {
+    $("dropSection").hidden = true;
+    $("reviewSection").hidden = false;
+    $("publishWrap").hidden = true;
+    $("linkWrap").hidden = false;
+    $("shareUrl").value = location.href;
+    banner("Loading review…", false);
+    try {
+      const data = await api("/api/shots/" + id);
+      shotId = id;
+      shotTitle = data.title || "";
+      $("shotName").value = shotTitle;
+      document.title = (shotTitle || "Video Review") + " — Review";
+      versions = (data.versions || []).map((v) => ({
+        n: v.n, name: v.name, file: null, duration: v.duration || 0,
+        url: API_BASE + "/v/" + id + "/" + v.n
+      }));
+      versions.sort((a, b) => a.n - b.n);
+      if (!versions.length) throw new Error("this shot has no versions yet");
+      notes = (data.notes || []).map((c) => Object.assign({ strokes: [], status: "open" }, c));
+      sortNotes();
+      // Land on the newest version — that is the one being reviewed now.
+      activeV = versions[versions.length - 1].n;
+      video.src = activeVersion().url;
+      $("subtitle").textContent =
+        "Reviewing " + (shotTitle || "shared shot") + ". Notes raised on earlier versions stay " +
+        "visible here until they're marked complete.";
+      banner("");
+      paintVersionSelect();
+      paintNotes();
+      startPolling(id);
+    } catch (e) {
+      banner("Couldn't load that review. The link may be wrong, or it was removed.");
+      $("reviewSection").hidden = true;
+    }
+  }
+
+  // ---- Boot --------------------------------------------------------------
+  const params = new URLSearchParams(location.search);
+  const shared = params.get("s") || params.get("r");
+  if (!BACKEND_READY) {
+    $("publishBtn").disabled = true;
+    $("publishBlurb").textContent =
+      "Publishing isn't wired up yet — the Worker backend hasn't been deployed. " +
+      "Everything else works right now, including multiple versions; use Export notes to save feedback to a file.";
+    if (shared) banner("This link needs the backend deployed before it can load.");
+  } else if (shared) {
+    openShared(shared);
+  }
+  paintNotes();
+})();
+</script>
+</body>
+</html>
