@@ -127,9 +127,11 @@ What the user wants emphasized: {DIRECTION}
 
 After the reference come {N} numbered CANDIDATE photos found online. They will be used as visual reference for recreating this exact location, so judge each on whether it truly shows the same place and how useful it is.
 
-For every candidate return its index, a score from 0 to 10, a kind, and a note of at most 6 words describing what it shows (used in the file name, for example "from balcony, wide").
-- 9-10: the same place from the wanted viewpoint, clear and well lit. If the user asked for an emphasis, photos that deliver it rank highest.
-- 6-8: clearly the same place from another angle, or useful surroundings or detail.
+The TARGET VIEW is what the user asked for: their emphasis if they gave one, otherwise the viewpoint they chose, otherwise the reference's own camera position. The reference identifies the place; it does not set the target view when the user asked for something else. For example, if the reference was taken from a balcony but the user wants shots from below looking up, a balcony shot is only "nearby-angle".
+
+For every candidate return its index, a score from 0 to 10, a kind, and a note of at most 6 words describing what it shows (used in the file name, for example "from below, looking up").
+- 9-10: the same place from the TARGET VIEW, clear and well lit. kind "same-view".
+- 6-8: clearly the same place from another angle ("nearby-angle"), or useful surroundings or detail.
 - 3-5: the same site but a different room or area, or the right place but poor quality.
 - 0-2: a different place, or not a usable photo (map, diagram, drawing, logo, text, collage, heavy watermark, a person filling the frame).
 Be strict: a wrong room that merely looks similar is not a match.`;
