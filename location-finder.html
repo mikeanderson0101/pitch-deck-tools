@@ -13,6 +13,12 @@
     color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:8px;
   }
   .lf-field textarea{ min-height:64px; resize:vertical; }
+  .lf-field select{
+    display:block; margin-top:6px; padding:9px 12px; font:inherit; font-size:0.95rem; font-weight:400;
+    color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:8px;
+  }
+  .lf-refine{ margin-top:20px; padding-top:16px; border-top:1px solid var(--border); }
+  .lf-refine .lf-other{ margin-top:8px; }
   #previewWrap{ margin-top:16px; }
   #previewWrap img{ max-height:220px; max-width:100%; border:1px solid var(--border); border-radius:8px; }
 
@@ -54,7 +60,7 @@
 <div class="app">
   <header>
     <h1>Location Reference Finder <span class="badge-wip">WIP</span></h1>
-    <p class="subtitle">Drop in a photo of a real place and say what it is. Claude pinpoints the exact spot, asks which view you want if that's unclear, then gathers up to 20 high-quality photos of it from free archives and hands them back as a zipped folder.</p>
+    <p class="subtitle">Drop in a photo of a real place and say what it is. Claude pinpoints the exact spot, asks which view you want if that's unclear, then gathers high-quality photos of it from Google Images and Wikimedia Commons and hands them back as a zipped folder.</p>
   </header>
 
   <div class="note" style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 16px; font-size:0.85rem; color:var(--muted2); margin-bottom:20px;">
@@ -75,6 +81,16 @@
     </label>
     <label class="lf-field">What is it? (optional, but it helps)
       <textarea id="noteInput" maxlength="500" placeholder="e.g. The blue whale at the American Museum of Natural History"></textarea>
+    </label>
+    <label class="lf-field">What should the photos emphasize? (optional)
+      <textarea id="directionInput" maxlength="500" placeholder="e.g. Emphasize shots from below the whale looking up"></textarea>
+    </label>
+    <label class="lf-field">How many photos
+      <select id="countInput" class="lf-select">
+        <option value="20">20</option>
+        <option value="40">40</option>
+        <option value="60">60</option>
+      </select>
     </label>
     <label class="lf-field" id="passField" hidden>Passcode
       <input type="password" id="passInput" autocomplete="off">
@@ -109,6 +125,14 @@
       <a class="btn primary large" id="downloadBtn" style="text-align:center;">Download folder (.zip)</a>
     </div>
     <div class="lf-grid" id="resultGrid"></div>
+    <div class="lf-refine">
+      <strong style="font-size:0.95rem;">Not quite right? Change the direction and search again</strong>
+      <div class="lf-other">
+        <input type="text" id="refineInput" maxlength="500" placeholder="e.g. More shots from below, looking up at the belly">
+        <button class="btn primary" id="refineBtn" type="button">Search again</button>
+      </div>
+      <p class="hint" style="text-align:left;">Keeps the location Claude found and runs a fresh search with your new direction.</p>
+    </div>
   </section>
 </div>
 
@@ -121,8 +145,7 @@
   // The deployed Cloudflare Worker (worker/location-finder-api.js).
   const API_BASE = "https://location-finder-api.michael-graves-anderson.workers.dev";
 
-  const TARGET = 20;            // photos in the finished folder
-  const MAX_CANDIDATES = 48;    // thumbnails shown to Claude
+  const BATCH = 48;             // thumbnails shown to Claude per ranking call
   const MIN_LONG_EDGE = 1200;   // "high quality" floor, in pixels
   const MATCH_SCORE = 6;        // Claude's score needed to make the folder
 
@@ -137,6 +160,7 @@
   let file = null;        // the original photo, exactly as supplied
   let reference = null;   // base64 JPEG, downsized for Claude
   let analysis = null;
+  let lastView = { hint: "", query: "" };   // the viewpoint chosen for the current location
   let objectUrls = [];
 
   try { passInput.value = localStorage.getItem("lf-pass") || ""; } catch (e) { /* storage unavailable */ }
@@ -320,7 +344,7 @@
       if (!file) throw new Error("Add a photo, or paste a link to one, first.");
 
       progress("Claude is working out where this is…");
-      analysis = await apiJson("/analyze", { image: reference, note: noteInput.value });
+      analysis = await apiJson("/analyze", { image: reference, note: noteInput.value, direction: $("directionInput").value });
       showBudget(analysis.budget);
       $("placeName").textContent = analysis.location_name || "Location not identified";
       $("placeSpot").textContent = [analysis.specific_spot, analysis.confidence ? analysis.confidence + " confidence" : ""].filter(Boolean).join(" · ");
@@ -354,14 +378,31 @@
   });
   $("otherInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("otherBtn").click(); });
 
-  async function collect(viewHint, extraQuery) {
+  $("refineBtn").addEventListener("click", () => {
+    const t = $("refineInput").value.trim();
+    if (!t || !analysis) return;
+    $("directionInput").value = t;
+    resultsSection.hidden = true;
+    collect(lastView.hint, lastView.query, t.split(/\s+/).slice(0, 6).join(" "));
+  });
+  $("refineInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("refineBtn").click(); });
+
+  async function collect(viewHint, extraQuery, directionQuery) {
     questionWrap.hidden = true;
     errorMsg.hidden = true;
+    lastView = { hint: viewHint, query: extraQuery };
+    objectUrls.forEach((u) => URL.revokeObjectURL(u));
+    objectUrls = [];
+    resultGrid.textContent = "";
+    const TARGET = Number($("countInput").value) || 20;
+    const MAX_CANDIDATES = Math.min(TARGET * 3, BATCH * 4);   // thumbnails Claude scores
+    const direction = $("directionInput").value.trim();
     setBusy(true);
+    $("refineBtn").disabled = true;
     try {
-      // 1. Search the archives.
-      progress("Searching photo archives…", 0.05);
-      const queries = (extraQuery ? [extraQuery] : []).concat(analysis.queries || []).slice(0, 8);
+      // 1. Search.
+      progress("Searching Google Images and photo archives…", 0.05);
+      const queries = [directionQuery, extraQuery].filter(Boolean).concat(analysis.queries || []).slice(0, 8);
       const found = await apiJson("/search", { queries });
       const big = found.candidates.filter((c) => !c.width || Math.max(c.width, c.height) >= MIN_LONG_EDGE);
       if (!big.length) {
@@ -371,7 +412,7 @@
       }
 
       // 2. Pull small previews and drop near-duplicates.
-      const tryList = big.slice(0, MAX_CANDIDATES * 2);
+      const tryList = big.slice(0, Math.round(MAX_CANDIDATES * 1.6));
       const previews = await pool(tryList, 8, async (c) => {
         const blob = await fetchImage(c.thumb, c.thumbSig, 15000);
         const bitmap = await createImageBitmap(blob);
@@ -387,20 +428,29 @@
       }
       if (!cands.length) throw new Error("The photos that were found couldn't be loaded. Please try again.");
 
-      // 3. Claude picks the real matches.
-      progress("Claude is comparing " + cands.length + " photos with yours…", 0.45);
+      // 3. Claude picks the real matches, in batches it can compare at once.
       const place = [analysis.specific_spot, analysis.location_name].filter(Boolean).join(", ");
-      const ranked = await apiJson("/rank", {
-        reference, place, view: analysis.view_description, wanted: viewHint, thumbs: cands.map((p) => p.b64),
+      const batches = [];
+      for (let i = 0; i < cands.length; i += BATCH) batches.push(cands.slice(i, i + BATCH));
+      let scored = 0;
+      progress("Claude is comparing " + cands.length + " photos with yours…", 0.45);
+      const rankedBatches = await pool(batches, 2, async (batch) => {
+        const ranked = await apiJson("/rank", {
+          reference, place, view: analysis.view_description, wanted: viewHint, direction,
+          thumbs: batch.map((p) => p.b64),
+        });
+        showBudget(ranked.budget);
+        scored += batch.length;
+        progress("Claude is comparing photos with yours… " + scored + " of " + cands.length, 0.45 + 0.15 * scored / cands.length);
+        return ranked.results.map((r) => ({ r, p: batch[r.index - 1] }));
       });
-      showBudget(ranked.budget);
-      const picks = ranked.results
-        .filter((r) => r.score >= MATCH_SCORE && r.kind !== "not-a-match")
-        .sort((a, b) => b.score - a.score)
-        .map((r) => ({ r, p: cands[r.index - 1] }));
+      if (rankedBatches.every((b) => b === null)) throw new Error("Claude couldn't compare the photos. Please try again.");
+      const picks = rankedBatches.filter(Boolean).flat()
+        .filter(({ r }) => r.score >= MATCH_SCORE && r.kind !== "not-a-match")
+        .sort((a, b) => b.r.score - a.r.score);
 
       // 4. Fetch the full-size files for the best ones.
-      const wanted = picks.slice(0, TARGET + 8);
+      const wanted = picks.slice(0, Math.round(TARGET * 1.4) + 4);
       const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
       const fulls = await pool(wanted, 4, async (pick) => {
         const blob = await fetchImage(pick.p.c.full, pick.p.c.fullSig, 60000);
@@ -410,6 +460,10 @@
         bitmap.close();
         return Math.max(size[0], size[1]) >= MIN_LONG_EDGE ? { ...pick, blob, size, ext: EXT[blob.type] } : null;
       }, (n) => progress("Downloading full-size photos… " + n + " of " + wanted.length, 0.6 + 0.35 * n / wanted.length));
+      // Two archives can carry the same photo at different sizes; keep the first.
+      for (let i = 0; i < fulls.length; i++) {
+        if (fulls[i] && fulls.slice(0, i).some((f) => f && distance(f.p.hash, fulls[i].p.hash) <= 4)) fulls[i] = null;
+      }
       const got = fulls.filter(Boolean).slice(0, TARGET);
 
       // 5. Build the folder.
@@ -454,6 +508,8 @@
           : "None of the " + cands.length + " photos checked clearly showed this spot. Try a more specific description, or a different view.");
       }
       if (found.failedSources.length) notes.push(found.failedSources.join(" and ") + " couldn't be reached this time, so fewer photos were checked.");
+      if (!found.googleImages) notes.push("Google Images isn't connected yet, so only photo archives were searched.");
+      if (got.some((g) => /^Google Images/.test(g.p.c.source))) notes.push("Photos from Google Images come from many websites and their licenses aren't known, so treat them as private reference.");
       notes.push("Each photo's source and license is listed in sources.csv inside the folder.");
       $("resultsNote").textContent = notes.join(" ");
       got.forEach((g) => {
@@ -482,6 +538,7 @@
       showError(err.message);
     } finally {
       setBusy(false);
+      $("refineBtn").disabled = false;
     }
   }
 })();
