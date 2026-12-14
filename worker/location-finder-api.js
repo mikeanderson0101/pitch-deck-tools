@@ -105,9 +105,10 @@ const RANK_SCHEMA = {
     results: {
       type: "array", items: {
         type: "object", additionalProperties: false,
-        required: ["index", "score", "kind", "note"],
+        required: ["index", "shows_target_view", "score", "kind", "note"],
         properties: {
           index: { type: "integer" },
+          shows_target_view: { type: "boolean" },
           score: { type: "integer" },
           kind: { type: "string", enum: ["same-view", "nearby-angle", "surroundings", "detail", "not-a-match"] },
           note: { type: "string" },
@@ -121,15 +122,14 @@ const RANK_PROMPT = `The first image above is the REFERENCE. The details inside 
 <context>
 Place: {PLACE}
 Camera view in the reference: {VIEW}
-Viewpoint the user wants: {WANTED}
-What the user wants emphasized: {DIRECTION}
+TARGET VIEW: {TARGET}
 </context>
 
 After the reference come {N} numbered CANDIDATE photos found online. They will be used as visual reference for recreating this exact location, so judge each on whether it truly shows the same place and how useful it is.
 
-The TARGET VIEW is what the user asked for: their emphasis if they gave one, otherwise the viewpoint they chose, otherwise the reference's own camera position. The reference identifies the place; it does not set the target view when the user asked for something else. For example, if the reference was taken from a balcony but the user wants shots from below looking up, a balcony shot is only "nearby-angle".
+The TARGET VIEW is the camera position the user asked for. The reference only identifies the place; when the TARGET VIEW differs from the reference's camera view, a candidate that copies the reference's camera position does NOT show the target view. For example, if the reference was taken from a balcony but the target is "from below looking up", a balcony shot has shows_target_view false.
 
-For every candidate return its index, a score from 0 to 10, a kind, and a note of at most 6 words describing what it shows (used in the file name, for example "from below, looking up").
+For every candidate return its index, shows_target_view (true only if it is the same place AND its camera position matches the TARGET VIEW), a score from 0 to 10, a kind, and a note of at most 6 words describing what it shows (used in the file name, for example "from below, looking up").
 - 9-10: the same place from the TARGET VIEW, clear and well lit. kind "same-view".
 - 6-8: clearly the same place from another angle ("nearby-angle"), or useful surroundings or detail.
 - 3-5: the same site but a different room or area, or the right place but poor quality.
@@ -424,14 +424,17 @@ async function handleRank(body, env) {
   if (!thumbs.length || thumbs.length > MAX_THUMBS || !thumbs.every((t) => isBase64(t, MAX_THUMB_B64))) {
     throw new HttpError(400, "Expected 1-" + MAX_THUMBS + " small JPEG candidates.");
   }
+  const direction = clip(body.direction, 500);
+  const wanted = clip(body.wanted, 400);
+  // The user's own emphasis wins, then the viewpoint they picked, then the reference's camera.
+  const target = [direction, wanted].filter(Boolean).join(". Also: ") || "the same camera position as the reference";
   const content = [{ type: "text", text: "REFERENCE:" }, imageBlock(body.reference)];
   thumbs.forEach((t, i) => content.push({ type: "text", text: "CANDIDATE " + (i + 1) + ":" }, imageBlock(t)));
   content.push({
     type: "text",
     text: RANK_PROMPT.replace("{PLACE}", () => clip(body.place, 300) || "(unknown)")
       .replace("{VIEW}", () => clip(body.view, 400) || "(not described)")
-      .replace("{WANTED}", () => clip(body.wanted, 400) || "the same view as the reference")
-      .replace("{DIRECTION}", () => clip(body.direction, 500) || "(nothing specific)")
+      .replace("{TARGET}", () => target)
       .replace("{N}", () => String(thumbs.length)),
   });
   const ranked = await claudeJson(env, content, RANK_SCHEMA, "low");
@@ -440,8 +443,25 @@ async function handleRank(body, env) {
     const ok = Number.isInteger(r.index) && r.index >= 1 && r.index <= thumbs.length && !seen.has(r.index);
     seen.add(r.index);
     return ok;
-  });
+  }).map((r) => adjustForTarget(r));
   return { results, budget: await budgetStatus(env) };
+}
+
+/**
+ * Makes the requested view decide the order: a photo of the right place from the
+ * target view is "same-view" and gets a point, any other angle tops out at 7.
+ */
+function adjustForTarget(r) {
+  const out = { index: r.index, score: r.score, kind: r.kind, note: r.note };
+  if (r.kind === "not-a-match" || r.score < 6) return out;
+  if (r.shows_target_view) {
+    out.kind = "same-view";
+    out.score = Math.min(10, Math.max(r.score, 8) + 1);
+  } else {
+    if (out.kind === "same-view") out.kind = "nearby-angle";
+    out.score = Math.min(out.score, 7);
+  }
+  return out;
 }
 
 /** Streams one remote image back to the page with CORS headers. */
