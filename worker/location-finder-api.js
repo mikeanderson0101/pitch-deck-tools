@@ -96,7 +96,7 @@ Return:
 - confidence: how sure you are of the location.
 - view_description: one sentence on the camera position and direction in this image.
 - folder_name: short name for a folder, letters, digits and hyphens only.
-- queries: 6 to 8 short image-search queries, used on Google Images and on photo archives such as Wikimedia Commons. Keep each to 2-6 words and lead with the most specific official name. The goal is a wealth of photos of this exact room or spot, so vary them: official room name, common nickname, the main subject, the site plus the feature, and the room as a whole ("interior", "hall"). If a direction is given, make at least half the queries serve it (for example "blue whale from below" or "ocean life hall looking up"). No quotes or operators.
+- queries: 6 to 8 short image-search queries, used on Google Images and on photo archives such as Wikimedia Commons. Keep each to 2-6 words and lead with the most specific official name. The goal is a wealth of photos of this exact room or spot, so vary them: official room name, common nickname, the main subject, the site plus the feature, and the room as a whole ("interior", "hall"). Cover the place from different positions too (for example "from balcony", "from below", "entrance", "wide view"), not only the reference's own framing. If a direction is given, make at least half the queries serve it (for example "blue whale from below" or "ocean life hall looking up"). No quotes or operators.
 - question and options: ask ONE question only when the answer would change which photos are wanted, typically which viewpoint the user wants when the place is photographed from clearly different positions (for example floor level looking up versus from the balcony). Give 2 to 4 options, each with a short label, a view_hint describing that viewpoint for a photo reviewer, and an extra_query (2-5 words) that would find it. If the image, note or direction already make the wanted view clear, set question to "" and options to []. If confidence is low, instead ask where the photo was taken, with your best guesses as options.`;
 
 const RANK_SCHEMA = {
@@ -127,14 +127,24 @@ TARGET VIEW: {TARGET}
 
 After the reference come {N} numbered CANDIDATE photos found online. They will be used as visual reference for recreating this exact location, so judge each on whether it truly shows the same place and how useful it is.
 
-The TARGET VIEW is the camera position the user asked for. The reference only identifies the place; when the TARGET VIEW differs from the reference's camera view, a candidate that copies the reference's camera position does NOT show the target view. For example, if the reference was taken from a balcony but the target is "from below looking up", a balcony shot has shows_target_view false.
-
-For every candidate return its index, shows_target_view (true only if it is the same place AND its camera position matches the TARGET VIEW), a score from 0 to 10, a kind, and a note of at most 6 words describing what it shows (used in the file name, for example "from below, looking up").
-- 9-10: the same place from the TARGET VIEW, clear and well lit. kind "same-view".
-- 6-8: clearly the same place from another angle ("nearby-angle"), or useful surroundings or detail.
+{RUBRIC}
 - 3-5: the same site but a different room or area, or the right place but poor quality.
 - 0-2: a different place, or not a usable photo (map, diagram, drawing, logo, text, collage, heavy watermark, a person filling the frame).
 Be strict: a wrong room that merely looks similar is not a match.`;
+
+const RUBRIC_TARGET = `The TARGET VIEW is the camera position the user asked for. The reference only identifies the place; when the TARGET VIEW differs from the reference's camera view, a candidate that copies the reference's camera position does NOT show the target view. For example, if the reference was taken from a balcony but the target is "from below looking up", a balcony shot has shows_target_view false.
+
+For every candidate return its index, shows_target_view (true only if it is the same place AND its camera position matches the TARGET VIEW), a score from 0 to 10, a kind, and a note of at most 6 words describing what it shows (used in the file name, for example "from below, looking up").
+- 9-10: the same place from the TARGET VIEW, clear and well lit. kind "same-view".
+- 6-8: clearly the same place from another angle ("nearby-angle"), or useful surroundings or detail.`;
+
+// No view was asked for: the reference only says WHERE. Every good photo of the place counts.
+const RUBRIC_VARIED = `The user did not ask for a particular view. The reference only identifies the place: do NOT favor candidates that look like the reference or share its framing. A clear photo of this exact place from a completely different camera position is worth just as much as one that matches the reference.
+
+For every candidate return its index, shows_target_view (always false here), a score from 0 to 10, a kind, and a note of at most 6 words naming the camera position and what it shows (used in the file name, for example "from balcony, whole hall").
+- 9-10: unmistakably this exact place, sharp and well lit, and it shows the space well, from ANY camera position.
+- 6-8: clearly this exact place but less informative: partly blocked, crowded, dim, tightly cropped or small in frame.
+kind describes the camera position only, not quality: "same-view" if it roughly matches the reference's camera position, "nearby-angle" for any other position in the same place, "surroundings" for a wider view or the adjoining area, "detail" for a close-up of part of it.`;
 
 // ---------------------------------------------------------------------------
 // HELPERS
@@ -426,15 +436,17 @@ async function handleRank(body, env) {
   }
   const direction = clip(body.direction, 500);
   const wanted = clip(body.wanted, 400);
-  // The user's own emphasis wins, then the viewpoint they picked, then the reference's camera.
-  const target = [direction, wanted].filter(Boolean).join(". Also: ") || "the same camera position as the reference";
+  // The user's own emphasis wins, then the viewpoint they picked. With neither, the
+  // reference only identifies the place and every good view of it counts equally.
+  const target = [direction, wanted].filter(Boolean).join(". Also: ");
   const content = [{ type: "text", text: "REFERENCE:" }, imageBlock(body.reference)];
   thumbs.forEach((t, i) => content.push({ type: "text", text: "CANDIDATE " + (i + 1) + ":" }, imageBlock(t)));
   content.push({
     type: "text",
     text: RANK_PROMPT.replace("{PLACE}", () => clip(body.place, 300) || "(unknown)")
       .replace("{VIEW}", () => clip(body.view, 400) || "(not described)")
-      .replace("{TARGET}", () => target)
+      .replace("{TARGET}", () => target || "(none: a varied set of views of this place is wanted)")
+      .replace("{RUBRIC}", () => (target ? RUBRIC_TARGET : RUBRIC_VARIED))
       .replace("{N}", () => String(thumbs.length)),
   });
   const ranked = await claudeJson(env, content, RANK_SCHEMA, "low");
@@ -443,7 +455,7 @@ async function handleRank(body, env) {
     const ok = Number.isInteger(r.index) && r.index >= 1 && r.index <= thumbs.length && !seen.has(r.index);
     seen.add(r.index);
     return ok;
-  }).map((r) => adjustForTarget(r));
+  }).map((r) => (target ? adjustForTarget(r) : { index: r.index, score: r.score, kind: r.kind, note: r.note }));
   return { results, budget: await budgetStatus(env) };
 }
 

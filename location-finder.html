@@ -95,7 +95,7 @@
     <label class="lf-field" id="passField" hidden>Passcode
       <input type="password" id="passInput" autocomplete="off">
     </label>
-    <button class="btn primary large" id="goBtn" type="button" style="margin-top:18px;">Find matching photos</button>
+    <button class="btn primary large" id="goBtn" type="button" style="margin-top:18px;">Find photos of this place</button>
   </section>
 
   <section class="card" id="statusSection" hidden>
@@ -387,6 +387,10 @@
           b.addEventListener("click", () => collect(opt.view_hint || opt.label, opt.extra_query));
           optionList.appendChild(b);
         });
+        const mix = document.createElement("button");
+        mix.type = "button"; mix.className = "btn"; mix.textContent = "A mix of all views";
+        mix.addEventListener("click", () => collect("", ""));
+        optionList.appendChild(mix);
         questionWrap.hidden = false;
         return;   // collect() runs when the question is answered
       }
@@ -475,6 +479,19 @@
       const picks = rankedBatches.filter(Boolean).flat()
         .filter(({ r }) => r.score >= MATCH_SCORE && r.kind !== "not-a-match")
         .sort((a, b) => b.r.score - a.r.score);
+      // No view asked for: the photo only says where. Mix the camera positions
+      // so the folder isn't twenty copies of the reference's framing.
+      if (!direction && !viewHint) {
+        const groups = {};
+        picks.forEach((x) => (groups[x.r.kind] = groups[x.r.kind] || []).push(x));
+        const order = ["nearby-angle", "same-view", "surroundings", "detail"].map((k) => groups[k] || []);
+        const mixed = [];
+        while (order.some((g) => g.length)) {
+          // other angles are usually the biggest group, so they get two turns per round
+          [0, 1, 0, 2, 3].forEach((i) => { if (order[i].length) mixed.push(order[i].shift()); });
+        }
+        picks.splice(0, picks.length, ...mixed);
+      }
 
       // 4. Fetch the full-size files for the best ones.
       const wanted = picks.slice(0, Math.round(TARGET * 1.4) + 4);
