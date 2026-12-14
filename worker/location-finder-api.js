@@ -128,7 +128,8 @@ TARGET VIEW: {TARGET}
 After the reference come {N} numbered CANDIDATE photos found online. They will be used as visual reference for recreating this exact location, so judge each on whether it truly shows the same place and how useful it is.
 
 {RUBRIC}
-- 3-5: the same site but a different room or area, or the right place but poor quality.
+- 6: a different part of the same small venue this spot belongs to (another corner of the same hall, club, courtyard or exhibit), kind "surroundings". It helps show the setting.
+- 3-5: the same site but an unrelated area (for a hotel: the lobby, main pool or beach), or the right place but poor quality.
 - 0-2: a different place, or not a usable photo (map, diagram, drawing, logo, text, collage, heavy watermark, a person filling the frame).
 Be strict: a wrong room that merely looks similar is not a match.`;
 
