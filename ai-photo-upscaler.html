@@ -104,7 +104,7 @@
     margin: 24px 0;
     flex-wrap: wrap;
   }
-  .controls.hidden, .progress-wrap.hidden, .results.hidden, .error.hidden { display: none; }
+  .controls.hidden, .progress-overlay.hidden, .results.hidden, .error.hidden { display: none; }
   select {
     background: var(--panel-2);
     color: var(--text);
@@ -159,6 +159,25 @@
     background: linear-gradient(90deg, var(--accent), var(--accent-2));
     transition: width 0.2s;
   }
+  .progress-overlay {
+    position: fixed; inset: 0; z-index: 1000;
+    background: rgba(5, 7, 10, 0.72);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .progress-modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    width: 100%; max-width: 420px; padding: 28px 28px 22px; text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+  .progress-modal h2 { margin: 14px 0 4px; font-size: 1.15rem; }
+  .spinner {
+    width: 56px; height: 56px; margin: 0 auto; border-radius: 50%;
+    border: 5px solid var(--panel-2); border-top-color: var(--accent); border-right-color: var(--accent-2);
+    animation: spin 0.9s linear infinite; will-change: transform;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .progress-modal .progress-bar { margin-top: 16px; }
+  #progressTime { margin: 6px 0 14px; font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
   #progressText {
     margin: 8px 0 0;
     font-size: 0.85rem;
@@ -279,10 +298,15 @@
     <button id="resetBtn" class="secondary" type="button">Choose a different photo</button>
   </div>
   <p id="sizeInfo" class="info hidden"></p>
-  <div id="progressWrap" class="progress-wrap hidden">
-    <div class="progress-bar"><div id="progressFill"></div></div>
-    <p id="progressText">Loading AI model…</p>
-    <button id="cancelBtn" class="secondary" type="button" style="margin-top:10px;">Cancel</button>
+  <div id="progressWrap" class="progress-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="progressTitle">
+    <div class="progress-modal">
+      <div class="spinner" aria-hidden="true"></div>
+      <h2 id="progressTitle">Upscaling your photo</h2>
+      <p id="progressText">Loading AI model…</p>
+      <div class="progress-bar"><div id="progressFill"></div></div>
+      <p id="progressTime"></p>
+      <button id="cancelBtn" class="secondary" type="button">Cancel</button>
+    </div>
   </div>
   <p id="errorMsg" class="error hidden"></p>
   <div id="results" class="results hidden">
@@ -338,6 +362,8 @@
   const controls = $('controls'), scaleSelect = $('scaleSelect'), styleSelect = $('styleSelect');
   const upscaleBtn = $('upscaleBtn'), resetBtn = $('resetBtn'), cancelBtn = $('cancelBtn');
   const sizeInfo = $('sizeInfo'), progressWrap = $('progressWrap'), progressFill = $('progressFill'), progressText = $('progressText');
+  const progressTime = $('progressTime');
+  let phaseStart = 0, runStart = 0, clockTimer = null, lastFrac = 0;
   const errorMsg = $('errorMsg'), results = $('results'), originalImg = $('originalImg'), resultImg = $('resultImg');
   const origDims = $('origDims'), newDims = $('newDims'), downloadBtn = $('downloadBtn'), runInfo = $('runInfo');
   const zoomWrap = $('zoomWrap'), zoomOrig = $('zoomOrig'), zoomNew = $('zoomNew');
@@ -351,7 +377,23 @@
   function hide(el) { el.classList.add('hidden'); }
   function showError(msg) { errorMsg.textContent = msg; show(errorMsg); }
   function clearError() { errorMsg.textContent = ''; hide(errorMsg); }
+  function fmtSecs(t) {
+    t = Math.max(0, Math.round(t));
+    return t < 60 ? t + ' s' : Math.floor(t / 60) + ' min ' + String(t % 60).padStart(2, '0') + ' s';
+  }
+  // Elapsed time, plus time left once the AI pass is far enough along to estimate.
+  function updateClock() {
+    const now = performance.now();
+    let msg = 'Elapsed ' + fmtSecs((now - runStart) / 1000);
+    if (phaseStart && lastFrac > 0.03 && lastFrac < 1) {
+      const per = (now - phaseStart) / lastFrac;
+      msg += ' · about ' + fmtSecs((per * (1 - lastFrac)) / 1000) + ' left';
+    }
+    progressTime.textContent = msg;
+  }
+  function startPhase() { phaseStart = performance.now(); lastFrac = 0; }
   function setProgress(frac, text) {
+    lastFrac = frac;
     progressFill.style.width = Math.round(frac * 100) + '%';
     if (text) progressText.textContent = text;
   }
@@ -424,7 +466,24 @@
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
     const resp = await fetch(MODEL_BASE + MODELS[key].file);
     if (!resp.ok) throw new Error('Could not download the AI model (error ' + resp.status + ').');
-    const bytes = new Uint8Array(await resp.arrayBuffer());
+    const total = parseInt(resp.headers.get('Content-Length') || '0', 10) || MODELS[key].mb * 1048576;
+    let bytes;
+    if (resp.body && resp.body.getReader) {
+      const reader = resp.body.getReader();
+      const chunks = []; let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (cancelled) { try { reader.cancel(); } catch (_) {} throw new DOMException('Cancelled', 'AbortError'); }
+        chunks.push(value); got += value.length;
+        setProgress(Math.min(0.99, got / total), 'Downloading the AI model (first time only): ' + (got / 1048576).toFixed(1) + ' of ' + (total / 1048576).toFixed(0) + ' MB');
+      }
+      bytes = new Uint8Array(got);
+      let off = 0; for (const c of chunks) { bytes.set(c, off); off += c.length; }
+    } else {
+      bytes = new Uint8Array(await resp.arrayBuffer());
+    }
+    setProgress(0, 'Getting the AI model ready…');
     const tryOrder = (navigator.gpu ? ['webgpu'] : []).concat(['wasm']);
     let lastErr = null;
     for (const backend of tryOrder) {
@@ -509,7 +568,7 @@
         outCtx.putImageData(tile, cx * MODEL_SCALE, cy * MODEL_SCALE);
         done++;
         onProgress(done / total);
-        if (done % 4 === 0) await nextFrame();
+        await nextFrame(); // let the spinner, clock and Cancel button respond between tiles
       }
     }
     return out;
@@ -527,15 +586,19 @@
     [upscaleBtn, resetBtn, scaleSelect, styleSelect].forEach((el) => { el.disabled = true; });
     hide(results); hide(zoomWrap);
     show(progressWrap);
+    runStart = performance.now(); phaseStart = 0; lastFrac = 0; updateClock();
+    clockTimer = setInterval(updateClock, 500);
     setProgress(0, sessions[key] ? 'Starting…' : 'Downloading the AI model (first time only, about ' + MODELS[key].mb + ' MB)…');
     const t0 = performance.now();
     try {
       const { session, backend } = await getSession(key);
       const aiInput = drawToCanvas(sourceImg, p.aiW, p.aiH);
       const where = backend === 'webgpu' ? 'graphics card' : 'processor (slower; Chrome or Edge can use the graphics card instead)';
+      startPhase();
       setProgress(0, 'Upscaling on your ' + where + '… 0%');
       const big = await upscaleWithModel(aiInput, session, MODELS[key].scale, (f) => setProgress(f, 'Upscaling on your ' + where + '… ' + Math.round(f * 100) + '%'));
-      setProgress(1, 'Finishing…');
+      phaseStart = 0;
+      setProgress(1, 'Finishing up…');
       await nextFrame();
       const finalCanvas = (big.width === p.outW && big.height === p.outH) ? big : resizeCanvas(big, p.outW, p.outH);
       const blob = await new Promise((r) => finalCanvas.toBlob(r, 'image/png'));
@@ -556,6 +619,7 @@
       else showError('Upscaling failed: ' + (err && err.message ? err.message : 'unknown error') + '. Try a smaller photo, or Chrome or Edge.');
     } finally {
       hide(progressWrap);
+      clearInterval(clockTimer); clockTimer = null;
       [upscaleBtn, resetBtn, scaleSelect, styleSelect].forEach((el) => { el.disabled = false; });
       updateSizeInfo();
     }
