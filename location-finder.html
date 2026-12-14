@@ -118,8 +118,8 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
 
-  // Filled in once the Cloudflare Worker (worker/location-finder-api.js) is deployed.
-  const API_BASE = "PLACEHOLDER_WORKER_URL";
+  // The deployed Cloudflare Worker (worker/location-finder-api.js).
+  const API_BASE = "https://location-finder-api.michael-graves-anderson.workers.dev";
 
   const TARGET = 20;            // photos in the finished folder
   const MAX_CANDIDATES = 48;    // thumbnails shown to Claude
