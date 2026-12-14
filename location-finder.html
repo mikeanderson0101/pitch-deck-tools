@@ -146,7 +146,7 @@
   const API_BASE = "https://location-finder-api.michael-graves-anderson.workers.dev";
 
   const BATCH = 48;             // thumbnails shown to Claude per ranking call
-  const MIN_LONG_EDGE = 1000;   // "high quality" floor, in pixels
+  const MIN_LONG_EDGE = 700;    // smallest long edge kept, in pixels
   const MAX_CHECKED = 192;      // most photos Claude will look at in one run (keeps a run under about 30 cents)
   // Social sites show a preview in search results but won't hand over the photo itself.
   const NO_DOWNLOAD = /^https?:\/\/(lookaside\.[a-z]+\.com|[^/]*\.cdninstagram\.com|[^/]*\.fbcdn\.net|www\.tiktok\.com\/api)\//i;
