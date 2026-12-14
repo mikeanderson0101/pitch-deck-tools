@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Location Reference Finder</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .lf-field{ display:block; text-align:left; margin-top:18px; font-size:0.85rem; font-weight:600; color:var(--muted2); }
+  .lf-field input, .lf-field textarea{
+    display:block; width:100%; margin-top:6px; padding:10px 12px; font:inherit; font-size:0.95rem; font-weight:400;
+    color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:8px;
+  }
+  .lf-field textarea{ min-height:64px; resize:vertical; }
+  .lf-field select{
+    display:block; margin-top:6px; padding:9px 12px; font:inherit; font-size:0.95rem; font-weight:400;
+    color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:8px;
+  }
+  .lf-refine{ margin-top:20px; padding-top:16px; border-top:1px solid var(--border); }
+  .lf-refine .lf-other{ margin-top:8px; }
+  #previewWrap{ margin-top:16px; }
+  #previewWrap img{ max-height:220px; max-width:100%; border:1px solid var(--border); border-radius:8px; }
+
+  .lf-place{ font-size:1.15rem; font-weight:700; margin:0 0 2px; }
+  .lf-spot{ margin:0; color:var(--muted2); font-size:0.92rem; }
+  .lf-question{ font-size:1rem; font-weight:600; margin:18px 0 10px; }
+  .lf-options{ display:flex; flex-wrap:wrap; gap:8px; }
+  .lf-other{ display:flex; gap:8px; margin-top:12px; }
+  .lf-other input{
+    flex:1; min-width:0; padding:9px 12px; font:inherit; font-size:0.92rem; color:var(--text);
+    background:var(--bg); border:1px solid var(--border); border-radius:8px;
+  }
+
+  .lf-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin-top:16px; }
+  .lf-grid figure{ margin:0; }
+  .lf-grid img{ width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:8px; border:1px solid var(--border); display:block; }
+  .lf-grid figcaption{ font-size:0.75rem; color:var(--muted2); margin-top:5px; line-height:1.35; }
+  .lf-grid figcaption b{ color:var(--text); font-weight:600; }
+  .lf-grid a{ color:var(--accent); }
+  .lf-budget{ font-size:0.78rem; color:var(--muted2); text-align:right; margin:-8px 0 12px; }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#129520; Mike&rsquo;s Pitch Deck Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="video-to-gif.html">Video &rarr; GIF</a>
+      <a href="webp-to-jpg.html">WebP &rarr; JPG</a>
+      <a href="ai-photo-upscaler.html">AI Photo Upscaler <span class="badge-wip">WIP</span></a>
+      <a href="deck-generator.html">Deck Generator <span class="badge-wip">WIP</span></a>
+      <a href="pitch-builder.html">Pitch Builder <span class="badge-wip">WIP</span></a>
+      <a href="font-match-finder.html">Font Match Finder <span class="badge-wip">WIP</span></a>
+      <a href="location-finder.html" class="active">Location Finder <span class="badge-wip">WIP</span></a>
+    </nav>
+  </div>
+</header>
+<div class="app">
+  <header>
+    <h1>Location Reference Finder <span class="badge-wip">WIP</span></h1>
+    <p class="subtitle">Drop in a photo of a real place and say what it is. Claude pinpoints the exact spot, asks which view you want if that's unclear, then gathers high-quality photos of it from Google Images and Wikimedia Commons and hands them back as a zipped folder.</p>
+  </header>
+
+  <div class="note" style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 16px; font-size:0.85rem; color:var(--muted2); margin-bottom:20px;">
+    Your photo is sent to a small proxy server and on to Claude for analysis. It isn't stored. The matching photos are downloaded and zipped in your browser.
+  </div>
+
+  <div class="lf-budget" id="budgetLine" hidden></div>
+
+  <section class="card dropzone" id="dropzone">
+    <input type="file" id="fileInput" accept="image/*" hidden>
+    <button class="btn primary" id="chooseFileBtn" type="button">Choose a photo</button>
+    <p class="hint">or drag &amp; drop one here</p>
+    <span class="filename" id="fileName"></span>
+    <div id="previewWrap" hidden><img id="previewImg" alt="Your reference photo"></div>
+
+    <label class="lf-field" id="urlField">Or paste a link to a photo
+      <input type="url" id="urlInput" placeholder="https://&hellip;" autocomplete="off">
+    </label>
+    <label class="lf-field">What is it? (optional, but it helps)
+      <textarea id="noteInput" maxlength="500" placeholder="e.g. The blue whale at the American Museum of Natural History"></textarea>
+    </label>
+    <label class="lf-field">What should the photos emphasize? (optional)
+      <textarea id="directionInput" maxlength="500" placeholder="e.g. Emphasize shots from below the whale looking up"></textarea>
+    </label>
+    <label class="lf-field">How many photos
+      <select id="countInput" class="lf-select">
+        <option value="20">20</option>
+        <option value="40">40</option>
+        <option value="60">60</option>
+      </select>
+    </label>
+    <label class="lf-field" id="passField" hidden>Passcode
+      <input type="password" id="passInput" autocomplete="off">
+    </label>
+    <button class="btn primary large" id="goBtn" type="button" style="margin-top:18px;">Find matching photos</button>
+  </section>
+
+  <section class="card" id="statusSection" hidden>
+    <div id="placeWrap" hidden>
+      <p class="lf-place" id="placeName"></p>
+      <p class="lf-spot" id="placeSpot"></p>
+    </div>
+    <div id="questionWrap" hidden>
+      <p class="lf-question" id="questionText"></p>
+      <div class="lf-options" id="optionList"></div>
+      <div class="lf-other">
+        <input type="text" id="otherInput" maxlength="200" placeholder="Or describe the view you want">
+        <button class="btn" id="otherBtn" type="button">Use this</button>
+      </div>
+    </div>
+    <div class="progress-wrap" id="progressWrap" hidden>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-status" id="progressStatus"></div>
+    </div>
+    <div class="summary warn" id="errorMsg" hidden></div>
+  </section>
+
+  <section class="card" id="resultsSection" hidden>
+    <h2 id="resultsTitle" style="margin:0 0 6px; font-size:1.15rem;"></h2>
+    <div class="summary" id="resultsNote" style="margin-top:0;"></div>
+    <div class="action-row" style="margin-top:14px;">
+      <a class="btn primary large" id="downloadBtn" style="text-align:center;">Download folder (.zip)</a>
+    </div>
+    <div class="lf-grid" id="resultGrid"></div>
+    <div class="lf-refine">
+      <strong style="font-size:0.95rem;">Not quite right? Change the direction and search again</strong>
+      <div class="lf-other">
+        <input type="text" id="refineInput" maxlength="500" placeholder="e.g. More shots from below, looking up at the belly">
+        <button class="btn primary" id="refineBtn" type="button">Search again</button>
+      </div>
+      <p class="hint" style="text-align:left;">Keeps the location Claude found and runs a fresh search with your new direction.</p>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+
+  // The deployed Cloudflare Worker (worker/location-finder-api.js).
+  const API_BASE = "https://location-finder-api.michael-graves-anderson.workers.dev";
+
+  const BATCH = 48;             // thumbnails shown to Claude per ranking call
+  const MIN_LONG_EDGE = 1200;   // "high quality" floor, in pixels
+  const MATCH_SCORE = 6;        // Claude's score needed to make the folder
+
+  const dropzone = $("dropzone"), fileInput = $("fileInput"), fileNameEl = $("fileName");
+  const previewWrap = $("previewWrap"), previewImg = $("previewImg");
+  const urlInput = $("urlInput"), noteInput = $("noteInput"), passField = $("passField"), passInput = $("passInput");
+  const goBtn = $("goBtn"), statusSection = $("statusSection"), errorMsg = $("errorMsg");
+  const placeWrap = $("placeWrap"), questionWrap = $("questionWrap"), optionList = $("optionList");
+  const progressWrap = $("progressWrap"), progressFill = $("progressFill"), progressStatus = $("progressStatus");
+  const resultsSection = $("resultsSection"), resultGrid = $("resultGrid"), downloadBtn = $("downloadBtn");
+
+  let file = null;        // the original photo, exactly as supplied
+  let reference = null;   // base64 JPEG, downsized for Claude
+  let analysis = null;
+  let lastView = { hint: "", query: "" };   // the viewpoint chosen for the current location
+  let objectUrls = [];
+
+  try { passInput.value = localStorage.getItem("lf-pass") || ""; } catch (e) { /* storage unavailable */ }
+
+  const BACKEND_READY = !!API_BASE && API_BASE.indexOf("PLACEHOLDER") !== 0;
+  if (!BACKEND_READY) {
+    const notice = document.createElement("div");
+    notice.className = "summary warn";
+    notice.style.marginBottom = "20px";
+    notice.textContent =
+      "This tool isn't connected to its backend yet, so searches are disabled. " +
+      "Everything else on the page is finished.";
+    dropzone.parentNode.insertBefore(notice, dropzone);
+    dropzone.style.opacity = "0.5";
+    dropzone.style.pointerEvents = "none";
+  }
+
+  // ---- small helpers -----------------------------------------------------
+
+  function showError(msg) { errorMsg.hidden = false; errorMsg.textContent = msg; progressWrap.hidden = true; }
+  function progress(text, fraction) {
+    progressWrap.hidden = false;
+    progressStatus.textContent = text;
+    progressFill.style.width = Math.round((fraction == null ? 1 : fraction) * 100) + "%";
+  }
+  function setBusy(busy) { goBtn.disabled = busy; }
+  function showBudget(b) {
+    if (!b || b.spent == null) return;
+    $("budgetLine").hidden = false;
+    $("budgetLine").textContent = "$" + b.remaining.toFixed(2) + " of this tool's $" + b.budget + " Claude budget left";
+  }
+
+  async function api(path, body) {
+    const headers = { "X-Passcode": passInput.value };
+    if (body) headers["Content-Type"] = "application/json";
+    let resp;
+    try {
+      resp = await fetch(API_BASE + path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      throw new Error("Could not reach the server. Check your connection and try again.");
+    }
+    if (resp.status === 401) {
+      passField.hidden = false;
+      passInput.focus();
+      throw new Error(passInput.value ? "That passcode isn't right." : "This tool needs a passcode. Enter it above and try again.");
+    }
+    try { localStorage.setItem("lf-pass", passInput.value); } catch (e) { /* storage unavailable */ }
+    return resp;
+  }
+  async function apiJson(path, body) {
+    const resp = await api(path, body);
+    let data = null;
+    try { data = await resp.json(); } catch (e) { /* not JSON */ }
+    if (!resp.ok) throw new Error((data && data.error) || "Request failed (" + resp.status + ").");
+    return data;
+  }
+
+  /** Runs fn over items, at most `limit` at a time, keeping order. */
+  async function pool(items, limit, fn, onDone) {
+    const out = new Array(items.length);
+    let next = 0, done = 0;
+    async function worker() {
+      while (next < items.length) {
+        const i = next++;
+        try { out[i] = await fn(items[i], i); } catch (e) { out[i] = null; }
+        if (onDone) onDone(++done);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return out;
+  }
+
+  /** Fetches an image, straight from its host if that host allows it, else through the Worker. */
+  async function fetchImage(url, sig, timeoutMs) {
+    const attempt = async (target, opts) => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      try {
+        const r = await fetch(target, { ...opts, signal: ctl.signal });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const blob = await r.blob();
+        if (!blob.type.startsWith("image/")) throw new Error("not an image");
+        return blob;
+      } finally { clearTimeout(timer); }
+    };
+    try {
+      return await attempt(url, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" });
+    } catch (e) {
+      return attempt(API_BASE + "/img?u=" + encodeURIComponent(url) + "&s=" + sig, {});
+    }
+  }
+
+  function draw(bitmap, longEdge) {
+    const scale = Math.min(1, longEdge / Math.max(bitmap.width, bitmap.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bitmap.width * scale));
+    c.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(bitmap, 0, 0, c.width, c.height);
+    return c;
+  }
+  function jpegB64(bitmap, longEdge, quality) {
+    return draw(bitmap, longEdge).toDataURL("image/jpeg", quality).split(",")[1];
+  }
+
+  /** 64-bit difference hash: near-identical photos differ in only a few bits. */
+  function dhash(bitmap) {
+    const c = document.createElement("canvas");
+    c.width = 9; c.height = 8;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(bitmap, 0, 0, 9, 8);
+    const d = ctx.getImageData(0, 0, 9, 8).data;
+    const lum = (x, y) => { const i = (y * 9 + x) * 4; return d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; };
+    const bits = [];
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits.push(lum(x, y) > lum(x + 1, y) ? 1 : 0);
+    return bits;
+  }
+  function distance(a, b) { let n = 0; for (let i = 0; i < 64; i++) n += a[i] ^ b[i]; return n; }
+
+  function slug(s, max) {
+    return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, max);
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  }
+  function csvCell(s) {
+    let v = String(s == null ? "" : s);
+    if (/^[=+\-@]/.test(v)) v = "'" + v;   // stop spreadsheets treating scraped text as a formula
+    return '"' + v.replace(/"/g, '""') + '"';
+  }
+
+  // ---- choosing the photo ------------------------------------------------
+
+  async function setFile(blob, name) {
+    errorMsg.hidden = true;
+    let bitmap;
+    try { bitmap = await createImageBitmap(blob); }
+    catch (e) { showError("That file couldn't be read as a photo. JPG, PNG and WebP work best."); statusSection.hidden = false; return false; }
+    file = blob;
+    reference = jpegB64(bitmap, 1568, 0.85);
+    bitmap.close();
+    fileNameEl.textContent = name || "";
+    if (previewImg.src) URL.revokeObjectURL(previewImg.src);
+    previewImg.src = URL.createObjectURL(blob);
+    previewWrap.hidden = false;
+    return true;
+  }
+
+  $("chooseFileBtn").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => { if (fileInput.files[0]) { urlInput.value = ""; setFile(fileInput.files[0], fileInput.files[0].name); } });
+  ["dragenter", "dragover"].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+  ["dragleave", "drop"].forEach((ev) => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+  dropzone.addEventListener("drop", (e) => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) { urlInput.value = ""; setFile(f, f.name); }
+  });
+
+  // ---- the run -----------------------------------------------------------
+
+  function reset() {
+    errorMsg.hidden = true; placeWrap.hidden = true; questionWrap.hidden = true; resultsSection.hidden = true;
+    objectUrls.forEach((u) => URL.revokeObjectURL(u));
+    objectUrls = [];
+    resultGrid.textContent = "";
+    statusSection.hidden = false;
+  }
+
+  goBtn.addEventListener("click", async () => {
+    reset();
+    setBusy(true);
+    try {
+      const link = urlInput.value.trim();
+      if (link) {
+        progress("Fetching the photo from that link…");
+        const resp = await api("/fetch", { url: link });
+        if (!resp.ok) { let d = null; try { d = await resp.json(); } catch (e) { /* not JSON */ } throw new Error((d && d.error) || "That link could not be fetched."); }
+        if (!(await setFile(await resp.blob(), link))) return;
+      }
+      if (!file) throw new Error("Add a photo, or paste a link to one, first.");
+
+      progress("Claude is working out where this is…");
+      analysis = await apiJson("/analyze", { image: reference, note: noteInput.value, direction: $("directionInput").value });
+      showBudget(analysis.budget);
+      $("placeName").textContent = analysis.location_name || "Location not identified";
+      $("placeSpot").textContent = [analysis.specific_spot, analysis.confidence ? analysis.confidence + " confidence" : ""].filter(Boolean).join(" · ");
+      placeWrap.hidden = false;
+
+      if (analysis.question && analysis.options.length) {
+        progressWrap.hidden = true;
+        $("questionText").textContent = analysis.question;
+        optionList.textContent = "";
+        analysis.options.forEach((opt) => {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "btn"; b.textContent = opt.label;
+          b.addEventListener("click", () => collect(opt.view_hint || opt.label, opt.extra_query));
+          optionList.appendChild(b);
+        });
+        questionWrap.hidden = false;
+        return;   // collect() runs when the question is answered
+      }
+      await collect("", "");
+    } catch (err) {
+      console.error(err);
+      showError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  $("otherBtn").addEventListener("click", () => {
+    const t = $("otherInput").value.trim();
+    if (t) collect(t, t.split(/\s+/).slice(0, 6).join(" "));
+  });
+  $("otherInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("otherBtn").click(); });
+
+  $("refineBtn").addEventListener("click", () => {
+    const t = $("refineInput").value.trim();
+    if (!t || !analysis) return;
+    $("directionInput").value = t;
+    resultsSection.hidden = true;
+    collect(lastView.hint, lastView.query, t.split(/\s+/).slice(0, 6).join(" "));
+  });
+  $("refineInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("refineBtn").click(); });
+
+  async function collect(viewHint, extraQuery, directionQuery) {
+    questionWrap.hidden = true;
+    errorMsg.hidden = true;
+    lastView = { hint: viewHint, query: extraQuery };
+    objectUrls.forEach((u) => URL.revokeObjectURL(u));
+    objectUrls = [];
+    resultGrid.textContent = "";
+    const TARGET = Number($("countInput").value) || 20;
+    const MAX_CANDIDATES = Math.min(TARGET * 3, BATCH * 4);   // thumbnails Claude scores
+    const direction = $("directionInput").value.trim();
+    setBusy(true);
+    $("refineBtn").disabled = true;
+    try {
+      // 1. Search.
+      progress("Searching Google Images and photo archives…", 0.05);
+      const queries = [directionQuery, extraQuery].filter(Boolean).concat(analysis.queries || []).slice(0, 8);
+      const found = await apiJson("/search", { queries });
+      const big = found.candidates.filter((c) => !c.width || Math.max(c.width, c.height) >= MIN_LONG_EDGE);
+      if (!big.length) {
+        throw new Error(found.failedSources.length && !found.candidates.length
+          ? "The photo archives couldn't be reached just now. Please try again in a few minutes."
+          : "No large photos of this place turned up. Try adding the place's name to the description.");
+      }
+
+      // 2. Pull small previews and drop near-duplicates.
+      const tryList = big.slice(0, Math.round(MAX_CANDIDATES * 1.6));
+      const previews = await pool(tryList, 8, async (c) => {
+        const blob = await fetchImage(c.thumb, c.thumbSig, 15000);
+        const bitmap = await createImageBitmap(blob);
+        const item = { c, b64: jpegB64(bitmap, 384, 0.7), hash: dhash(bitmap), thumbBlob: blob };
+        bitmap.close();
+        return item;
+      }, (n) => progress("Looking at previews… " + n + " of " + tryList.length, 0.1 + 0.3 * n / tryList.length));
+      const cands = [];
+      for (const p of previews) {
+        if (!p || cands.some((k) => distance(k.hash, p.hash) <= 6)) continue;
+        cands.push(p);
+        if (cands.length === MAX_CANDIDATES) break;
+      }
+      if (!cands.length) throw new Error("The photos that were found couldn't be loaded. Please try again.");
+
+      // 3. Claude picks the real matches, in batches it can compare at once.
+      const place = [analysis.specific_spot, analysis.location_name].filter(Boolean).join(", ");
+      const batches = [];
+      for (let i = 0; i < cands.length; i += BATCH) batches.push(cands.slice(i, i + BATCH));
+      let scored = 0;
+      progress("Claude is comparing " + cands.length + " photos with yours…", 0.45);
+      const rankedBatches = await pool(batches, 2, async (batch) => {
+        const ranked = await apiJson("/rank", {
+          reference, place, view: analysis.view_description, wanted: viewHint, direction,
+          thumbs: batch.map((p) => p.b64),
+        });
+        showBudget(ranked.budget);
+        scored += batch.length;
+        progress("Claude is comparing photos with yours… " + scored + " of " + cands.length, 0.45 + 0.15 * scored / cands.length);
+        return ranked.results.map((r) => ({ r, p: batch[r.index - 1] }));
+      });
+      if (rankedBatches.every((b) => b === null)) throw new Error("Claude couldn't compare the photos. Please try again.");
+      const picks = rankedBatches.filter(Boolean).flat()
+        .filter(({ r }) => r.score >= MATCH_SCORE && r.kind !== "not-a-match")
+        .sort((a, b) => b.r.score - a.r.score);
+
+      // 4. Fetch the full-size files for the best ones.
+      const wanted = picks.slice(0, Math.round(TARGET * 1.4) + 4);
+      const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+      const fulls = await pool(wanted, 4, async (pick) => {
+        const blob = await fetchImage(pick.p.c.full, pick.p.c.fullSig, 60000);
+        if (!EXT[blob.type]) return null;
+        const bitmap = await createImageBitmap(blob);
+        const size = [bitmap.width, bitmap.height];
+        bitmap.close();
+        return Math.max(size[0], size[1]) >= MIN_LONG_EDGE ? { ...pick, blob, size, ext: EXT[blob.type] } : null;
+      }, (n) => progress("Downloading full-size photos… " + n + " of " + wanted.length, 0.6 + 0.35 * n / wanted.length));
+      // Two archives can carry the same photo at different sizes; keep the first.
+      for (let i = 0; i < fulls.length; i++) {
+        if (fulls[i] && fulls.slice(0, i).some((f) => f && distance(f.p.hash, fulls[i].p.hash) <= 4)) fulls[i] = null;
+      }
+      const got = fulls.filter(Boolean).slice(0, TARGET);
+
+      // 5. Build the folder.
+      progress("Packing the folder…", 0.97);
+      const folder = slug(analysis.folder_name, 60) || "location";
+      const zip = new JSZip();
+      const dir = zip.folder(folder);
+      const refExt = EXT[file.type] || "jpg";
+      dir.file("00_reference." + refExt, file);
+      const rows = [["file", "score", "kind", "note", "pixels", "source", "license", "creator", "source_page", "image_url"]];
+      const cards = [];
+      got.forEach((g, i) => {
+        const c = g.p.c, note = slug(g.r.note, 40);
+        g.name = String(i + 1).padStart(2, "0") + "_" + g.r.kind + (note ? "_" + note : "") + "." + g.ext;
+        dir.file(g.name, g.blob);
+        rows.push([g.name, g.r.score, g.r.kind, g.r.note, g.size[0] + "x" + g.size[1], c.source, c.license, c.creator, c.page, c.full]);
+        cards.push('<figure><a href="' + esc(g.name) + '"><img src="' + esc(g.name) + '" loading="lazy"></a><figcaption><b>' +
+          esc(g.name) + "</b><br>score " + g.r.score + " · " + esc(c.source) + " · " + esc(c.license) + "</figcaption></figure>");
+      });
+      dir.file("sources.csv", "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n"));
+      dir.file("preview.html", '<!doctype html><meta charset="utf-8"><title>' + esc(place) + "</title><style>" +
+        "body{font:14px system-ui;margin:24px;background:#111;color:#eee}a{color:#8cf}" +
+        "main{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}figure{margin:0}" +
+        "img{width:100%;height:200px;object-fit:cover;border-radius:6px}figcaption{font-size:12px;margin-top:4px;color:#bbb}" +
+        "</style><h1>" + esc(place) + '</h1><p>Reference: <a href="00_reference.' + refExt + '">00_reference.' + refExt +
+        "</a></p><main>" + cards.join("") + "</main>");
+      const zipBlob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+
+      // 6. Show it.
+      const zipUrl = URL.createObjectURL(zipBlob);
+      objectUrls.push(zipUrl);
+      downloadBtn.href = zipUrl;
+      downloadBtn.download = folder + ".zip";
+      downloadBtn.hidden = !got.length;
+      $("resultsTitle").textContent = got.length
+        ? "Found " + got.length + " matching photo" + (got.length === 1 ? "" : "s")
+        : "No solid matches found";
+      const notes = [];
+      if (got.length < TARGET) {
+        notes.push(got.length
+          ? "Only " + got.length + " of the " + cands.length + " photos checked were a solid match, so the folder wasn't padded with weak ones."
+          : "None of the " + cands.length + " photos checked clearly showed this spot. Try a more specific description, or a different view.");
+      }
+      if (found.failedSources.length) notes.push(found.failedSources.join(" and ") + " couldn't be reached this time, so fewer photos were checked.");
+      if (!found.googleImages) notes.push("Google Images isn't connected yet, so only photo archives were searched.");
+      if (got.some((g) => /^Google Images/.test(g.p.c.source))) notes.push("Photos from Google Images come from many websites and their licenses aren't known, so treat them as private reference.");
+      notes.push("Each photo's source and license is listed in sources.csv inside the folder.");
+      $("resultsNote").textContent = notes.join(" ");
+      got.forEach((g) => {
+        const fig = document.createElement("figure");
+        const img = document.createElement("img");
+        const u = URL.createObjectURL(g.p.thumbBlob);
+        objectUrls.push(u);
+        img.src = u; img.alt = g.r.note; img.loading = "lazy";
+        const cap = document.createElement("figcaption");
+        const b = document.createElement("b");
+        b.textContent = g.r.kind.replace(/-/g, " ") + " · " + g.r.score + "/10";
+        cap.append(b, document.createElement("br"), g.r.note + " · ");
+        if (/^https:\/\//.test(g.p.c.page)) {
+          const a = document.createElement("a");
+          a.href = g.p.c.page; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = g.p.c.source;
+          cap.append(a);
+        } else cap.append(g.p.c.source);
+        fig.append(img, cap);
+        resultGrid.appendChild(fig);
+      });
+      progressWrap.hidden = true;
+      resultsSection.hidden = false;
+      resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      console.error(err);
+      showError(err.message);
+    } finally {
+      setBusy(false);
+      $("refineBtn").disabled = false;
+    }
+  }
+})();
+</script>
+</body>
+</html>
