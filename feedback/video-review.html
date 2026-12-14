@@ -328,8 +328,8 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
 
-  // Filled in once the Cloudflare Worker (worker/video-review-api.js) is deployed.
-  const API_BASE = "PLACEHOLDER_WORKER_URL";
+  // The Cloudflare Worker (worker/video-review-api.js), deployed as video-review-api.
+  const API_BASE = "https://video-review-api.michael-graves-anderson.workers.dev";
   const BACKEND_READY = !!API_BASE && API_BASE.indexOf("PLACEHOLDER") !== 0;
 
   // R2 rejects multipart parts under 5 MiB (last part excepted), so anything at
