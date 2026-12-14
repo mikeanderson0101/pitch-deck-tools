@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Mark-up</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  .app.wide{ max-width:1240px; }
+  .layout{ display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:20px; align-items:start; }
+  @media (max-width:900px){ .layout{ grid-template-columns:1fr; } }
+  .card.pad{ padding:16px; }
+
+  /* ---- Tool bar ---- */
+  .toolbar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .tool{
+    border:1px solid var(--border); background:var(--bg); color:var(--text); border-radius:7px;
+    min-width:36px; height:34px; padding:0 9px; font-size:0.95rem; cursor:pointer; line-height:1;
+  }
+  .tool:hover{ border-color:var(--accent); }
+  .tool.active{ background:var(--accent); border-color:var(--accent); color:#fff; }
+  .tool:disabled{ opacity:0.4; cursor:not-allowed; }
+  .sep{ width:1px; height:24px; background:var(--border); margin:0 4px; }
+  .swatch{ width:22px; height:22px; border-radius:50%; border:2px solid transparent; cursor:pointer; padding:0; box-shadow:0 0 0 1px var(--border); }
+  .swatch.active{ border-color:var(--text); }
+  .toolbar input[type=range]{ width:80px; }
+  .toolbar input[type=color]{ width:28px; height:28px; border:none; padding:0; background:none; cursor:pointer; }
+
+  /* ---- Stage: the canvas sits exactly over the picture ---- */
+  .stage{ position:relative; width:100%; background:#000; border-radius:8px; overflow:hidden; line-height:0; }
+  .stage video, .stage img{ width:100%; height:100%; display:block; }
+  .stage canvas{ position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+  .stage.playing canvas{ pointer-events:none; }
+  .stage.dropping{ outline:3px dashed var(--accent); outline-offset:3px; }
+  .stage .textbox{
+    position:absolute; z-index:3; line-height:1.2; min-width:120px; padding:2px 4px; border:1px dashed #fff;
+    background:rgba(0,0,0,0.35); outline:none; font-family:system-ui, sans-serif; font-weight:700;
+  }
+  .stage-flag{
+    position:absolute; left:10px; top:10px; z-index:2; font-size:0.72rem; font-weight:700; line-height:1.4;
+    background:rgba(0,0,0,0.66); color:#fff; padding:4px 9px; border-radius:20px; pointer-events:none;
+  }
+
+  /* ---- Video transport ---- */
+  .transport{ display:flex; align-items:center; gap:8px; margin-top:12px; }
+  .transport input[type=range]{ flex:1; }
+  .time{ font-variant-numeric:tabular-nums; font-size:0.85rem; color:var(--muted2); font-weight:600; min-width:118px; text-align:right; }
+  .ticks{ position:relative; height:10px; margin:2px 0 0; }
+  .tick{ position:absolute; top:0; width:3px; height:10px; margin-left:-1px; background:var(--accent); border-radius:2px; cursor:pointer; border:none; padding:0; }
+
+  /* ---- Side panels ---- */
+  .side-title{ font-size:0.92rem; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+  .side-title .grow{ margin-left:auto; }
+  .layers{ display:flex; flex-direction:column; gap:6px; }
+  .layer{
+    display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--border);
+    border-radius:8px; background:var(--bg); cursor:pointer;
+  }
+  .layer.active{ border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
+  .layer input[type=text]{
+    flex:1; min-width:0; border:none; background:none; color:var(--text); font:inherit; font-size:0.86rem; font-weight:600; padding:2px;
+  }
+  .layer input[type=text]:focus{ outline:1px solid var(--border); border-radius:4px; background:var(--card); }
+  .layer .n{ font-size:0.72rem; color:var(--muted2); }
+  .mini{ border:none; background:none; color:var(--muted2); cursor:pointer; font-size:0.9rem; padding:2px 3px; line-height:1; }
+  .mini:hover{ color:var(--text); }
+  .mini.off{ opacity:0.35; }
+  .mini:disabled{ opacity:0.25; cursor:default; }
+
+  .frames{ display:flex; flex-direction:column; gap:8px; max-height:420px; overflow-y:auto; }
+  .frame{
+    display:grid; grid-template-columns:88px 1fr; gap:10px; align-items:center; padding:6px;
+    border:1px solid var(--border); border-radius:8px; background:var(--bg); cursor:pointer;
+  }
+  .frame:hover, .frame.active{ border-color:var(--accent); }
+  .frame img{ width:88px; border-radius:4px; display:block; background:#000; }
+  .frame .ft{ font-size:0.8rem; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums; }
+  .frame .fl{ font-size:0.74rem; color:var(--muted2); margin:2px 0 4px; }
+  .linkbtn{ border:none; background:none; padding:0; margin-right:10px; color:var(--muted2); font-size:0.75rem; font-weight:600; cursor:pointer; }
+  .linkbtn:hover{ color:var(--accent); }
+  .linkbtn.del:hover{ color:var(--danger); }
+  .empty-note{ color:var(--muted2); font-size:0.85rem; line-height:1.5; margin:0; }
+  .filebar{ display:flex; gap:8px; align-items:center; margin-bottom:10px; }
+  .filebar select{
+    flex:1; min-width:0; padding:7px 9px; border-radius:7px; border:1px solid var(--border); background:var(--bg);
+    color:var(--text); font-size:0.85rem; font-weight:600;
+  }
+  .fpsrow{ display:flex; align-items:center; gap:10px; margin-top:8px; font-size:0.8rem; color:var(--muted2); }
+  .fpsrow select{ margin-left:6px; padding:3px 6px; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.8rem; }
+  .opt{ display:flex; align-items:center; gap:8px; font-size:0.84rem; margin-top:12px; color:var(--muted2); }
+  .video-only{}
+  .still-mode .video-only{ display:none !important; }
+  .image-only{ display:none !important; }
+  .still-mode .image-only{ display:revert !important; }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="index.html">&#128172; Feedback Tools</a>
+    <nav class="site-nav">
+      <a href="index.html">Home</a>
+      <a href="mark-up.html" class="active">Mark-up</a>
+    </nav>
+  </div>
+</header>
+
+<div class="app wide">
+  <header>
+    <h1>Mark-up</h1>
+    <p class="subtitle">Drag in a video or an image and draw on it, in layers. For a video, scrub to a frame and mark it up. Export the result as JPEGs. Everything stays in your browser &mdash; nothing is uploaded.</p>
+  </header>
+
+  <div class="summary warn" id="banner" hidden></div>
+
+  <section class="card dropzone" id="dropSection">
+    <input type="file" id="fileInput" accept="video/*,image/*" multiple hidden>
+    <button class="btn primary" id="chooseBtn" type="button">Choose a video or image</button>
+    <p class="hint">or drag &amp; drop it here, or paste an image with Ctrl+V</p>
+  </section>
+
+  <section id="work" hidden>
+    <div class="layout">
+      <div class="card pad">
+        <div class="toolbar" id="toolbar">
+          <button class="tool active" data-tool="pen" title="Pen (P)">&#9998;</button>
+          <button class="tool" data-tool="highlight" title="Highlighter (H)">&#9612;</button>
+          <button class="tool" data-tool="arrow" title="Arrow (A)">&#10142;</button>
+          <button class="tool" data-tool="line" title="Line (L)">&#9585;</button>
+          <button class="tool" data-tool="rect" title="Box (B)">&#9634;</button>
+          <button class="tool" data-tool="ellipse" title="Circle (O)">&#9711;</button>
+          <button class="tool" data-tool="text" title="Text (T)"><b>T</b></button>
+          <button class="tool" data-tool="erase" title="Eraser: click a mark to remove it (E)">&#9003;</button>
+          <span class="sep"></span>
+          <span id="swatches" style="display:flex; gap:5px;"></span>
+          <input type="color" id="customColor" value="#ff3b30" title="Any colour">
+          <input type="range" id="size" min="2" max="24" value="5" title="Size">
+          <span class="sep"></span>
+          <button class="tool" id="undoBtn" title="Undo (Ctrl+Z)">&#8630;</button>
+          <button class="tool" id="redoBtn" title="Redo (Ctrl+Y)">&#8631;</button>
+        </div>
+
+        <div class="stage" id="stage">
+          <span class="stage-flag" id="flag" hidden></span>
+          <video id="video" playsinline preload="auto"></video>
+          <img id="still" alt="" hidden>
+          <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="video-only">
+          <div class="transport">
+            <button class="tool" id="playBtn" title="Play / pause (space)">&#9654;</button>
+            <button class="tool" id="backBtn" title="Back one frame (&larr;)">&#8249;</button>
+            <button class="tool" id="fwdBtn" title="Forward one frame (&rarr;)">&#8250;</button>
+            <input type="range" id="scrub" min="0" max="10000" value="0" step="1">
+            <span class="time" id="time">0:00.00</span>
+          </div>
+          <div class="fpsrow">
+            <label>Frame rate
+              <select id="fpsSelect">
+                <option value="23.976">23.976</option><option value="24">24</option><option value="25">25</option>
+                <option value="29.97">29.97</option><option value="30">30</option><option value="50">50</option>
+                <option value="59.94">59.94</option><option value="60">60</option>
+              </select></label>
+            <span id="fpsNote"></span>
+          </div>
+          <div class="ticks" id="ticks"></div>
+          <p class="hint" style="margin-top:6px;">Pause on any frame and draw on it. Every frame you draw on is kept in the list on the right.</p>
+        </div>
+      </div>
+
+      <div>
+        <div class="card pad">
+          <div class="filebar" id="filebar">
+            <select id="fileSelect" title="Files you've dropped in"></select>
+            <input type="file" id="addInput" accept="video/*,image/*" multiple hidden>
+            <button class="btn small" id="addBtn" type="button" title="Or drop a file anywhere on the page">+ File</button>
+          </div>
+          <h2 class="side-title">Layers <span class="grow"></span>
+            <button class="btn small" id="addLayerBtn" type="button">+ Layer</button></h2>
+          <div class="layers" id="layers"></div>
+          <p class="hint" id="layerHint"></p>
+        </div>
+
+        <div class="card pad video-only">
+          <h2 class="side-title">Marked frames <span class="n" id="frameCount" style="color:var(--muted2); font-weight:600;"></span></h2>
+          <div class="frames" id="frames"></div>
+          <label class="opt"><input type="checkbox" id="burnOpt" checked> Burn in the frame number and timecode</label>
+          <button class="btn primary large" id="exportFramesBtn" type="button" style="margin-top:12px;">Export marked frames</button>
+          <p class="hint">JPEGs at the video's full size, in one zip when there are several. Hidden layers are left out.</p>
+        </div>
+
+        <div class="card pad image-only">
+          <button class="btn primary large" id="exportImageBtn" type="button" style="margin-top:0;">Export image</button>
+          <p class="hint">A JPEG at the image's full size. Hidden layers are left out.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const video = $("video"), still = $("still"), canvas = $("canvas"), stage = $("stage");
+  const ctx = canvas.getContext("2d");
+  const fpsOf = (f) => (f && f.fps) || 30;
+  const frameAt = (t, f) => Math.floor(t * fpsOf(f) + 1e-3);
+  function smpte(t, f) {
+    const fps = fpsOf(f), nominal = Math.round(fps), n = frameAt(t, f);
+    const ff = n % nominal, secs = Math.floor(n / nominal);
+    const pad = (x) => String(x).padStart(2, "0");
+    return pad(Math.floor(secs / 3600)) + ":" + pad(Math.floor(secs / 60) % 60) + ":" + pad(secs % 60) + ":" + pad(ff);
+  }
+  const COLORS = ["#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#ffffff", "#000000"];
+  const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+  // A FILE is a video or an image you dropped in.
+  // A MARK is one marked-up picture: the image itself, or one frame of a video.
+  //   mark = { id, fileId, t, layers: [{ id, name, visible, items: [shape] }], active, undo: [], redo: [], thumb }
+  // Shapes keep their points as fractions of the picture (0..1), so they draw
+  // the same at any size on screen and at full size in the export.
+  //   { kind: "pen"|"highlight"|"line"|"arrow"|"rect"|"ellipse", c, w, p: [[x,y], ...] }
+  //   { kind: "text", c, w, p: [[x,y]], text }
+  let files = [], marks = [];
+  let file = null;                 // file on screen
+  let tool = "pen", color = COLORS[0], size = 5;
+  let drag = null;                 // shape being drawn
+  let textBox = null;
+  let blankLayers = [newLayer(1)]; // layers shown on a frame that has no mark yet
+
+  // ---- Helpers -----------------------------------------------------------
+  function newLayer(n) { return { id: uid(), name: "Layer " + n, visible: true, items: [] }; }
+  function fmt(t) {
+    if (!isFinite(t) || t < 0) t = 0;
+    const m = Math.floor(t / 60), s = Math.floor(t % 60), cs = Math.floor((t % 1) * 100);
+    return m + ":" + String(s).padStart(2, "0") + "." + String(cs).padStart(2, "0");
+  }
+  function banner(msg, ok) {
+    $("banner").textContent = msg || "";
+    $("banner").className = ok ? "summary" : "summary warn";
+    $("banner").hidden = !msg;
+  }
+  const isImage = () => file && file.kind === "image";
+  const fileOf = (m) => files.find((f) => f.id === m.fileId);
+  const hasInk = (m) => m.layers.some((l) => l.items.length);
+  const clone = (layers) => JSON.parse(JSON.stringify(layers));
+
+  // The mark for what's on screen right now (images have one; a video has one per frame).
+  function markHere() {
+    if (!file) return null;
+    if (isImage()) return marks.find((m) => m.fileId === file.id) || null;
+    const t = video.currentTime;
+    const n = frameAt(t, file);
+    return marks.find((m) => m.fileId === file.id && frameAt(m.t, file) === n) || null;
+  }
+  function ensureMark() {
+    let m = markHere();
+    if (m) return m;
+    m = { id: uid(), fileId: file.id, t: isImage() ? 0 : video.currentTime,
+          layers: blankLayers, active: 0, undo: [], redo: [] };
+    blankLayers = [newLayer(1)];
+    marks.push(m);
+    marks.sort((a, b) => files.indexOf(fileOf(a)) - files.indexOf(fileOf(b)) || a.t - b.t);
+    return m;
+  }
+  // Layers shown in the panel: the current mark's, or a blank set ready to draw on.
+  function layersHere() { const m = markHere(); return m ? m.layers : blankLayers; }
+  function activeIndexHere() { const m = markHere(); return m ? m.active : (blankLayers.active || 0); }
+  function setActiveHere(i) { const m = markHere(); if (m) m.active = i; else blankLayers.active = i; }
+
+  // Undo works on the whole mark (all its layers), which keeps it simple and exact.
+  function checkpoint(m) { m.undo.push(clone(m.layers)); if (m.undo.length > 100) m.undo.shift(); m.redo = []; }
+  function changed(m) {
+    // A frame you've wiped clean drops out of the list.
+    if (!isImage() && !hasInk(m)) marks = marks.filter((x) => x !== m);
+    refreshThumb(m);
+    redraw(); paintLayers(); paintFrames(); paintTicks(); paintUndo();
+  }
+
+  // ---- Files -------------------------------------------------------------
+  function okFile(f) { return f && /^(video|image)\//.test(f.type) && f.type !== "image/svg+xml"; }
+  function addFile(f) {
+    if (!okFile(f)) { banner("That doesn't look like a video or image file."); return; }
+    banner("");
+    commitText();
+    const entry = { id: uid(), name: f.name || "pasted image", kind: /^image\//.test(f.type) ? "image" : "video",
+                    url: URL.createObjectURL(f) };
+    files.push(entry);
+    $("dropSection").hidden = true;
+    $("work").hidden = false;
+    show(entry);
+  }
+  function show(f, then) {
+    commitText();
+    file = f;
+    blankLayers = [newLayer(1)];
+    $("work").classList.toggle("still-mode", f.kind === "image");
+    video.hidden = f.kind === "image";
+    still.hidden = f.kind !== "image";
+    if (f.kind === "image") {
+      video.pause(); video.removeAttribute("src"); video.load();
+      still.onload = () => { fit(); if (then) then(); };
+      still.src = f.url;
+    } else {
+      still.removeAttribute("src");
+      video.onloadeddata = () => { fit(); if (then) then(); };
+      video.src = f.url;
+      paintFps();
+      if (!f.fps) detectFps(f);
+    }
+    paintFiles(); paintLayers(); paintFrames(); paintUndo();
+  }
+  // Browsers don't report a video's frame rate, so measure it: play a hidden,
+  // muted copy for a moment and read the gap between decoded frames.
+  const RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+  function detectFps(f) {
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.src = f.url;
+    if (!v.requestVideoFrameCallback) { f.fps = 30; f.fpsGuess = true; paintFps(); return; }
+    const times = [];
+    let stopped = false;
+    const stop = (fps) => {
+      if (stopped) return;
+      stopped = true;
+      v.pause(); v.removeAttribute("src"); v.load();
+      f.fps = fps || 30; f.fpsGuess = !fps;
+      if (file === f) { lastMarkId = undefined; paintFps(); onTime(); paintFrames(); paintTicks(); }
+    };
+    const onFrame = (now, meta) => {
+      times.push(meta.mediaTime);
+      if (times.length >= 12) {
+        const gaps = [];
+        for (let i = 1; i < times.length; i++) { const g = times[i] - times[i - 1]; if (g > 0.004) gaps.push(g); }
+        gaps.sort((a, b) => a - b);
+        const g = gaps[Math.floor(gaps.length / 4)];   // a low quartile skips frames the browser dropped
+        if (!g) return stop(null);
+        const raw = 1 / g;
+        stop(RATES.reduce((best, r) => Math.abs(r - raw) < Math.abs(best - raw) ? r : best, RATES[0]));
+      } else v.requestVideoFrameCallback(onFrame);
+    };
+    v.requestVideoFrameCallback(onFrame);
+    v.play().catch(() => stop(null));
+    setTimeout(() => stop(null), 5000);
+  }
+  function paintFps() {
+    if (!file || isImage()) return;
+    $("fpsSelect").value = String(fpsOf(file));
+    $("fpsNote").textContent = !file.fps ? "measuring…" : file.fpsGuess ? "couldn't measure it, so this is a guess. Set it if you know it." : "measured from the video";
+  }
+  $("fpsSelect").addEventListener("change", (e) => {
+    file.fps = +e.target.value; file.fpsGuess = false;
+    $("fpsNote").textContent = "set by you";
+    lastMarkId = undefined; onTime(); paintFrames(); paintTicks();
+  });
+
+  function paintFiles() {
+    const sel = $("fileSelect");
+    sel.textContent = "";
+    for (const f of files) {
+      const o = document.createElement("option");
+      o.value = f.id;
+      const n = marks.filter((m) => m.fileId === f.id && hasInk(m)).length;
+      o.textContent = (f.kind === "image" ? "🖼 " : "🎬 ") + f.name +
+        (f.kind === "video" && n ? "  (" + n + " marked)" : "");
+      o.selected = f === file;
+      sel.appendChild(o);
+    }
+    sel.hidden = files.length < 2;
+  }
+  $("fileSelect").addEventListener("change", (e) => show(files.find((f) => f.id === e.target.value)));
+
+  function fit() {
+    const w = isImage() ? still.naturalWidth : video.videoWidth;
+    const h = isImage() ? still.naturalHeight : video.videoHeight;
+    if (w && h) stage.style.aspectRatio = w + " / " + h;
+    sizeCanvas();
+    onTime();
+  }
+  function sizeCanvas() {
+    const r = stage.getBoundingClientRect();
+    if (!r.width) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    redraw();
+  }
+  window.addEventListener("resize", sizeCanvas);
+
+  // ---- Getting files in: button, drop anywhere, paste --------------------
+  $("chooseBtn").addEventListener("click", () => $("fileInput").click());
+  $("addBtn").addEventListener("click", () => $("addInput").click());
+  for (const id of ["fileInput", "addInput"]) {
+    $(id).addEventListener("change", (e) => { for (const f of Array.from(e.target.files || [])) addFile(f); e.target.value = ""; });
+  }
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  document.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if ($("work").hidden) $("dropSection").classList.add("dragover"); else stage.classList.add("dropping");
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget) return;
+    stage.classList.remove("dropping"); $("dropSection").classList.remove("dragover");
+  });
+  document.addEventListener("drop", (e) => {
+    stage.classList.remove("dropping"); $("dropSection").classList.remove("dragover");
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    for (const f of Array.from(e.dataTransfer.files)) addFile(f);
+  });
+  document.addEventListener("paste", (e) => {
+    if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
+    const item = Array.from((e.clipboardData && e.clipboardData.items) || [])
+      .find((i) => i.kind === "file" && /^(image|video)\//.test(i.type));
+    const blob = item && item.getAsFile();
+    if (!blob) return;
+    e.preventDefault();
+    const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+    const name = blob.name && !/^image\.\w+$/.test(blob.name) ? blob.name : "pasted image." + ext;
+    addFile(new File([blob], name, { type: blob.type }));
+  });
+
+  // ---- Video -------------------------------------------------------------
+  function togglePlay() { if (isImage()) return; commitText(); video.paused ? video.play().catch(() => {}) : video.pause(); }
+  function step(dir) {
+    if (isImage()) return;
+    commitText();
+    video.pause();
+    // Land in the middle of the next frame, so rounding never skips or repeats one.
+    const fps = fpsOf(file), n = Math.max(0, frameAt(video.currentTime, file) + dir);
+    video.currentTime = Math.min(Math.max(0, (video.duration || 0) - 0.5 / fps), (n + 0.5) / fps);
+  }
+  $("playBtn").addEventListener("click", togglePlay);
+  $("backBtn").addEventListener("click", () => step(-1));
+  $("fwdBtn").addEventListener("click", () => step(1));
+  video.addEventListener("play", () => { $("playBtn").innerHTML = "&#10073;&#10073;"; stage.classList.add("playing"); redraw(); });
+  video.addEventListener("pause", () => { $("playBtn").innerHTML = "&#9654;"; stage.classList.remove("playing"); onTime(); });
+  video.addEventListener("timeupdate", onTime);
+  video.addEventListener("seeked", onTime);
+  $("scrub").addEventListener("input", (e) => {
+    if (!video.duration) return;
+    commitText();
+    video.pause();
+    video.currentTime = (e.target.value / 10000) * video.duration;
+  });
+  let lastMarkId = undefined;
+  function onTime() {
+    if (isImage() || !file) return;
+    const d = video.duration || 0, t = video.currentTime || 0;
+    $("time").textContent = "Frame " + frameAt(t, file) + " · " + fmt(t);
+    if (d && document.activeElement !== $("scrub")) $("scrub").value = Math.round((t / d) * 10000);
+    const m = markHere(), id = m ? m.id : null;
+    if (id !== lastMarkId) { lastMarkId = id; blankLayers = [newLayer(1)]; paintLayers(); paintFrames(); paintUndo(); }
+    redraw();
+  }
+  function paintTicks() {
+    const host = $("ticks");
+    host.textContent = "";
+    if (!file || isImage() || !video.duration) return;
+    for (const m of marks.filter((x) => x.fileId === file.id)) {
+      const b = document.createElement("button");
+      b.className = "tick";
+      b.type = "button";
+      b.title = "Frame " + frameAt(m.t, file);
+      b.style.left = (m.t / video.duration) * 100 + "%";
+      b.addEventListener("click", () => goTo(m));
+      host.appendChild(b);
+    }
+  }
+  video.addEventListener("durationchange", paintTicks);
+
+  // ---- Drawing shapes ----------------------------------------------------
+  function drawShape(g, s, W, H) {
+    const lw = Math.max(1, s.w * (W / 1000) * 1.4);
+    const P = s.p.map((q) => [q[0] * W, q[1] * H]);
+    g.save();
+    g.strokeStyle = g.fillStyle = s.c;
+    g.lineWidth = lw;
+    g.lineCap = "round"; g.lineJoin = "round";
+    if (s.kind === "highlight") { g.globalAlpha *= 0.4; g.lineWidth = lw * 3; g.lineCap = "butt"; }
+    if (s.kind === "pen" || s.kind === "highlight") {
+      g.beginPath();
+      g.moveTo(P[0][0], P[0][1]);
+      for (let i = 1; i < P.length; i++) g.lineTo(P[i][0], P[i][1]);
+      if (P.length === 1) g.lineTo(P[0][0] + 0.1, P[0][1]);
+      g.stroke();
+    } else if (s.kind === "line" || s.kind === "arrow") {
+      const [a, b] = [P[0], P[P.length - 1]];
+      g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      if (s.kind === "arrow") {
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), head = lw * 4 + 6;
+        g.beginPath();
+        g.moveTo(b[0], b[1]);
+        g.lineTo(b[0] - head * Math.cos(ang - 0.45), b[1] - head * Math.sin(ang - 0.45));
+        g.lineTo(b[0] - head * Math.cos(ang + 0.45), b[1] - head * Math.sin(ang + 0.45));
+        g.closePath(); g.fill();
+      }
+    } else if (s.kind === "rect") {
+      const [a, b] = [P[0], P[P.length - 1]];
+      g.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    } else if (s.kind === "ellipse") {
+      const [a, b] = [P[0], P[P.length - 1]];
+      g.beginPath();
+      g.ellipse((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.abs(b[0] - a[0]) / 2 || 0.5, Math.abs(b[1] - a[1]) / 2 || 0.5, 0, 0, Math.PI * 2);
+      g.stroke();
+    } else if (s.kind === "text") {
+      const px = textPx(s.w, W);
+      g.font = "700 " + px + "px system-ui, -apple-system, Segoe UI, sans-serif";
+      g.textBaseline = "top";
+      g.lineWidth = Math.max(2, px / 7);
+      g.strokeStyle = isLight(s.c) ? "rgba(0,0,0,0.75)" : "rgba(255,255,255,0.85)";
+      String(s.text).split("\n").forEach((line, i) => {
+        g.strokeText(line, P[0][0], P[0][1] + i * px * 1.2);
+        g.fillText(line, P[0][0], P[0][1] + i * px * 1.2);
+      });
+    }
+    g.restore();
+  }
+  const textPx = (w, W) => Math.max(10, Math.round(w * (W / 1000) * 5.5));
+  function isLight(hex) {
+    const n = parseInt(String(hex).slice(1, 7), 16);
+    return (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 150;
+  }
+  function paintLayers_(g, layers, W, H) {
+    for (const l of layers) if (l.visible) for (const s of l.items) drawShape(g, s, W, H);
+  }
+  function redraw() {
+    const r = stage.getBoundingClientRect();
+    ctx.clearRect(0, 0, r.width, r.height);
+    if (!file) return;
+    const playing = !isImage() && !video.paused;
+    $("flag").hidden = true;
+    if (playing) return;                       // marks are per frame; hide them while playing
+    paintLayers_(ctx, layersHere(), r.width, r.height);
+    if (drag) drawShape(ctx, drag, r.width, r.height);
+    const m = markHere();
+    if (!isImage() && m) { $("flag").textContent = "Marked · frame " + frameAt(m.t, file); $("flag").hidden = false; }
+  }
+
+  function pt(e) {
+    const r = canvas.getBoundingClientRect();
+    return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+  }
+  function activeLayerOK() {
+    const layers = layersHere(), l = layers[activeIndexHere()];
+    if (!l) return false;
+    if (!l.visible) { banner("That layer is hidden. Show it (the eye) or pick another layer to draw on."); return false; }
+    return true;
+  }
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!file || (!isImage() && !video.paused)) return;
+    if (textBox) { commitText(); return; }
+    banner("");
+    const p = pt(e);
+    if (tool === "erase") { eraseAt(p); return; }
+    if (!activeLayerOK()) return;
+    if (tool === "text") { e.preventDefault(); openText(p); return; }
+    canvas.setPointerCapture(e.pointerId);
+    drag = { kind: tool, c: color, w: size, p: [p] };
+    redraw();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const p = pt(e);
+    if (drag.kind === "pen" || drag.kind === "highlight") drag.p.push(p);
+    else drag.p[1] = p;
+    redraw();
+  });
+  function endDrag() {
+    if (!drag) return;
+    const s = drag;
+    drag = null;
+    if (s.kind !== "pen" && s.kind !== "highlight" && (!s.p[1] || Math.hypot(s.p[1][0] - s.p[0][0], s.p[1][1] - s.p[0][1]) < 0.004)) {
+      redraw(); return;                          // a click with a shape tool draws nothing
+    }
+    const m = ensureMark();
+    checkpoint(m);
+    m.layers[m.active].items.push(s);
+    changed(m);
+  }
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+
+  // Eraser removes the top-most visible mark under the pointer.
+  function near(s, p, W, H) {
+    const tol = Math.max(8, s.w * 1.4 * (W / 1000) * (s.kind === "highlight" ? 3 : 1)) / W + 0.006;
+    const P = s.p;
+    const segDist = (a, b) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+      let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+    };
+    if (s.kind === "text") {
+      const px = textPx(s.w, W) / W, lines = String(s.text).split("\n");
+      const w = Math.max(...lines.map((l) => l.length)) * px * 0.6, h = lines.length * px * 1.2 * (W / H);
+      return p[0] >= P[0][0] - tol && p[0] <= P[0][0] + w + tol && p[1] >= P[0][1] - tol && p[1] <= P[0][1] + h + tol;
+    }
+    if (s.kind === "rect" || s.kind === "ellipse") {
+      const [a, b] = [P[0], P[1]];
+      if (s.kind === "rect") {
+        const c = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+        return [0, 1, 2, 3].some((i) => segDist(c[i], c[(i + 1) % 4]) < tol);
+      }
+      const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2, rx = Math.abs(b[0] - a[0]) / 2 || 1e-6, ry = Math.abs(b[1] - a[1]) / 2 || 1e-6;
+      const k = Math.hypot((p[0] - cx) / rx, (p[1] - cy) / ry);
+      return Math.abs(k - 1) * Math.min(rx, ry) < tol;
+    }
+    for (let i = 0; i < P.length; i++) if (segDist(P[i], P[Math.min(i + 1, P.length - 1)]) < tol) return true;
+    return false;
+  }
+  function eraseAt(p) {
+    const m = markHere();
+    if (!m) return;
+    const r = stage.getBoundingClientRect();
+    for (let li = m.layers.length - 1; li >= 0; li--) {
+      const l = m.layers[li];
+      if (!l.visible) continue;
+      for (let i = l.items.length - 1; i >= 0; i--) {
+        if (near(l.items[i], p, r.width, r.height)) {
+          checkpoint(m);
+          l.items.splice(i, 1);
+          changed(m);
+          return;
+        }
+      }
+    }
+  }
+
+  // Text: type straight onto the picture; Enter for a new line, click away or Ctrl+Enter to place it.
+  function openText(p) {
+    const r = stage.getBoundingClientRect();
+    const box = document.createElement("div");
+    box.className = "textbox";
+    box.contentEditable = "true";
+    box.style.left = p[0] * r.width + "px";
+    box.style.top = p[1] * r.height + "px";
+    box.style.color = color;
+    box.style.fontSize = textPx(size, r.width) + "px";
+    stage.appendChild(box);
+    textBox = { el: box, p, c: color, w: size };
+    box.focus();
+    // Keep the caret in the box even if the click that opened it moves focus.
+    requestAnimationFrame(() => { if (textBox && textBox.el === box && document.activeElement !== box) box.focus(); });
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); box.textContent = ""; commitText(); }
+      else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commitText(); }
+      e.stopPropagation();
+    });
+  }
+  function commitText() {
+    if (!textBox) return;
+    const tb = textBox;
+    textBox = null;
+    const text = tb.el.innerText.replace(/\n+$/, "");
+    tb.el.remove();
+    if (!text.trim()) return;
+    const m = ensureMark();
+    checkpoint(m);
+    m.layers[m.active].items.push({ kind: "text", c: tb.c, w: tb.w, p: [tb.p], text });
+    changed(m);
+  }
+
+  // ---- Tools, colours, size, undo ---------------------------------------
+  function setTool(t) {
+    commitText();
+    tool = t;
+    document.querySelectorAll(".tool[data-tool]").forEach((b) => b.classList.toggle("active", b.dataset.tool === t));
+    canvas.style.cursor = t === "text" ? "text" : t === "erase" ? "pointer" : "crosshair";
+  }
+  document.querySelectorAll(".tool[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
+  function setColor(c, btn) {
+    color = c;
+    document.querySelectorAll(".swatch").forEach((s) => s.classList.toggle("active", s === btn));
+    if (textBox) { textBox.c = c; textBox.el.style.color = c; textBox.el.focus(); }
+  }
+  COLORS.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "swatch" + (i ? "" : " active"); b.style.background = c; b.title = c;
+    b.addEventListener("click", () => setColor(c, b));
+    $("swatches").appendChild(b);
+  });
+  $("customColor").addEventListener("input", (e) => setColor(e.target.value, null));
+  $("size").addEventListener("input", (e) => { size = +e.target.value; });
+
+  function undo() {
+    commitText();
+    const m = markHere();
+    if (!m || !m.undo.length) return;
+    m.redo.push(clone(m.layers));
+    m.layers = m.undo.pop();
+    m.active = Math.min(m.active, m.layers.length - 1);
+    changed(m);
+  }
+  function redo() {
+    const m = markHere();
+    if (!m || !m.redo.length) return;
+    m.undo.push(clone(m.layers));
+    m.layers = m.redo.pop();
+    m.active = Math.min(m.active, m.layers.length - 1);
+    changed(m);
+  }
+  function paintUndo() {
+    const m = markHere();
+    $("undoBtn").disabled = !m || !m.undo.length;
+    $("redoBtn").disabled = !m || !m.redo.length;
+  }
+  $("undoBtn").addEventListener("click", undo);
+  $("redoBtn").addEventListener("click", redo);
+
+  // ---- Layers panel ------------------------------------------------------
+  // Layer changes (add, hide, rename, reorder, delete) are recorded so Undo covers them too.
+  function editLayers(fn) {
+    commitText();
+    const m = markHere();
+    if (!m) { fn(blankLayers); paintLayers(); redraw(); return; }
+    checkpoint(m);
+    fn(m.layers);
+    changed(m);
+  }
+  $("addLayerBtn").addEventListener("click", () => editLayers((layers) => {
+    const n = Math.max(0, ...layers.map((l) => +(l.name.match(/^Layer (\d+)$/) || [0, 0])[1])) + 1;
+    layers.push(newLayer(n));
+    setActiveHere(layers.length - 1);
+  }));
+  function paintLayers() {
+    const host = $("layers");
+    host.textContent = "";
+    const layers = layersHere(), active = activeIndexHere();
+    // Top of the list is the top of the picture.
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const l = layers[i];
+      const row = document.createElement("div");
+      row.className = "layer" + (i === active ? " active" : "");
+      row.addEventListener("click", () => { setActiveHere(i); paintLayers(); });
+
+      const eye = document.createElement("button");
+      eye.type = "button"; eye.className = "mini" + (l.visible ? "" : " off"); eye.textContent = "👁";
+      eye.title = l.visible ? "Hide layer" : "Show layer";
+      eye.addEventListener("click", (e) => { e.stopPropagation(); editLayers((L) => { L[i].visible = !L[i].visible; }); });
+      row.appendChild(eye);
+
+      const name = document.createElement("input");
+      name.type = "text"; name.value = l.name; name.maxLength = 40; name.title = "Rename";
+      name.addEventListener("click", (e) => { e.stopPropagation(); setActiveHere(i); paintLayersSoon(); });
+      name.addEventListener("change", () => editLayers((L) => { L[i].name = name.value.trim() || "Layer"; }));
+      name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); e.stopPropagation(); });
+      row.appendChild(name);
+
+      const n = document.createElement("span");
+      n.className = "n"; n.textContent = l.items.length || "";
+      n.title = l.items.length + " mark" + (l.items.length === 1 ? "" : "s");
+      row.appendChild(n);
+
+      const mk = (txt, title, dis, fn) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "mini"; b.textContent = txt; b.title = title; b.disabled = dis;
+        b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+        row.appendChild(b);
+      };
+      mk("▲", "Move up", i === layers.length - 1, () => editLayers((L) => {
+        [L[i], L[i + 1]] = [L[i + 1], L[i]]; setActiveHere(i + 1);
+      }));
+      mk("▼", "Move down", i === 0, () => editLayers((L) => {
+        [L[i], L[i - 1]] = [L[i - 1], L[i]]; setActiveHere(i - 1);
+      }));
+      mk("✕", layers.length === 1 ? "Clear layer" : "Delete layer", false, () => editLayers((L) => {
+        if (L.length === 1) L[0].items = [];
+        else { L.splice(i, 1); setActiveHere(Math.max(0, Math.min(activeIndexHere(), L.length - 1))); }
+      }));
+      host.appendChild(row);
+    }
+    const l = layers[active];
+    $("layerHint").textContent = l ? "Drawing on “" + l.name + "”." + (l.visible ? "" : " It's hidden.") : "";
+  }
+  const paintLayersSoon = () => setTimeout(() => {
+    document.querySelectorAll(".layer").forEach((row, k) => {
+      const i = layersHere().length - 1 - k;
+      row.classList.toggle("active", i === activeIndexHere());
+    });
+  }, 0);
+
+  // ---- Marked frames (video) ---------------------------------------------
+  function goTo(m) {
+    commitText();
+    const f = fileOf(m);
+    const seek = () => { video.pause(); video.currentTime = m.t; };
+    if (file !== f) show(f, seek); else seek();
+  }
+  function paintFrames() {
+    const host = $("frames");
+    host.textContent = "";
+    const list = marks.filter((m) => fileOf(m).kind === "video" && hasInk(m));
+    $("frameCount").textContent = list.length ? "(" + list.length + ")" : "";
+    $("exportFramesBtn").disabled = !list.length;
+    const here = markHere();
+    if (!list.length) {
+      const p = document.createElement("p");
+      p.className = "empty-note";
+      p.textContent = "None yet. Pause on a frame and draw on it.";
+      host.appendChild(p);
+    }
+    for (const m of list) {
+      const el = document.createElement("div");
+      el.className = "frame" + (m === here ? " active" : "");
+      el.addEventListener("click", () => goTo(m));
+      const img = document.createElement("img");
+      img.alt = ""; if (m.thumb) img.src = m.thumb;
+      el.appendChild(img);
+      const body = document.createElement("div");
+      body.innerHTML = '<div class="ft"></div><div class="fl"></div>';
+      body.querySelector(".ft").textContent = "Frame " + frameAt(m.t, fileOf(m)) + " · " + fmt(m.t) + (files.filter((f) => f.kind === "video").length > 1 ? " · " + fileOf(m).name : "");
+      const shown = m.layers.filter((l) => l.items.length);
+      body.querySelector(".fl").textContent = shown.length + " layer" + (shown.length === 1 ? "" : "s") + " with marks";
+      const b1 = document.createElement("button");
+      b1.className = "linkbtn"; b1.type = "button"; b1.textContent = "Save JPEG";
+      b1.addEventListener("click", (e) => { e.stopPropagation(); exportMarks([m]); });
+      const b2 = document.createElement("button");
+      b2.className = "linkbtn del"; b2.type = "button"; b2.textContent = "Delete";
+      b2.addEventListener("click", (e) => {
+        e.stopPropagation();
+        marks = marks.filter((x) => x !== m);
+        lastMarkId = undefined;
+        onTime(); paintFrames(); paintTicks(); paintFiles();
+      });
+      body.appendChild(b1); body.appendChild(b2);
+      el.appendChild(body);
+      host.appendChild(el);
+    }
+    paintFiles();
+  }
+
+  // ---- Rendering at full size -------------------------------------------
+  // Exports use their own hidden copy of each file, so the picture on screen never jumps.
+  const sources = new Map();
+  function sourceFor(f) {
+    if (sources.has(f.id)) return Promise.resolve(sources.get(f.id));
+    return new Promise((resolve, reject) => {
+      const el = f.kind === "image" ? new Image() : document.createElement("video");
+      const ok = () => { sources.set(f.id, el); resolve(el); };
+      if (f.kind === "image") el.onload = ok;
+      else { el.muted = true; el.playsInline = true; el.preload = "auto"; el.onloadeddata = ok; }
+      el.onerror = () => reject(new Error("couldn't read " + f.name));
+      el.src = f.url;
+    });
+  }
+  function seekTo(v, t) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        v.removeEventListener("seeked", finish);
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => resolve());
+        setTimeout(resolve, 400);
+      };
+      v.addEventListener("seeked", finish);
+      setTimeout(finish, 4000);
+      v.currentTime = Math.min(Math.max(0, t), Math.max(0, (v.duration || t) - 0.001));
+    });
+  }
+  // Renders one mark, one frame at a time: two thumbnails of the same video
+  // must not seek the shared hidden copy at once.
+  let queue = Promise.resolve();
+  function render(m, maxW, quality, burn) {
+    const job = queue.then(async () => {
+      const f = fileOf(m), src = await sourceFor(f);
+      if (f.kind === "video") await seekTo(src, m.t);
+      const W = src.videoWidth || src.naturalWidth, H = src.videoHeight || src.naturalHeight;
+      const k = Math.min(1, (maxW || W) / W), w = Math.round(W * k), h = Math.round(H * k);
+      const out = document.createElement("canvas");
+      out.width = w; out.height = h;
+      const g = out.getContext("2d");
+      g.drawImage(src, 0, 0, w, h);
+      paintLayers_(g, m.layers, w, h);
+      if (burn && f.kind === "video") {
+        const label = "Frame " + frameAt(m.t, f) + "   " + smpte(m.t, f);
+        const px = Math.max(14, Math.round(w / 45)), pad = Math.round(px * 0.45);
+        g.font = "700 " + px + "px ui-monospace, Consolas, Menlo, monospace";
+        g.textBaseline = "top";
+        const tw = g.measureText(label).width;
+        g.fillStyle = "rgba(0,0,0,0.7)";
+        g.fillRect(pad, h - px - pad * 3, tw + pad * 2, px + pad * 2);
+        g.fillStyle = "#fff";
+        g.fillText(label, pad * 2, h - px - pad * 2);
+      }
+      return new Promise((r) => out.toBlob(r, "image/jpeg", quality || 0.92));
+    });
+    queue = job.catch(() => {});
+    return job;
+  }
+  const thumbTimers = new Map();
+  function refreshThumb(m) {
+    if (fileOf(m).kind !== "video") return;
+    clearTimeout(thumbTimers.get(m.id));
+    thumbTimers.set(m.id, setTimeout(async () => {
+      try {
+        const b = await render(m, 200, 0.75);
+        if (m.thumb) URL.revokeObjectURL(m.thumb);
+        m.thumb = URL.createObjectURL(b);
+        paintFrames();
+      } catch (e) {}
+    }, 400));
+  }
+
+  // ---- Export ------------------------------------------------------------
+  const CRC = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zip(list) {   // "stored" zip: JPEGs don't compress further anyway
+    const enc = new TextEncoder(), d = new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const local = [], central = [];
+    let off = 0;
+    for (const f of list) {
+      const name = enc.encode(f.name), size = f.data.length, crc = crc32(f.data);
+      const a = new DataView(new ArrayBuffer(30));
+      a.setUint32(0, 0x04034b50, true); a.setUint16(4, 20, true); a.setUint16(6, 0x0800, true);
+      a.setUint16(10, time, true); a.setUint16(12, date, true); a.setUint32(14, crc, true);
+      a.setUint32(18, size, true); a.setUint32(22, size, true); a.setUint16(26, name.length, true);
+      local.push(a.buffer, name, f.data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+      c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, crc, true);
+      c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+      central.push(c.buffer, name);
+      off += 30 + name.length + size;
+    }
+    const cd = central.reduce((n, b) => n + b.byteLength, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, list.length, true); e.setUint16(10, list.length, true);
+    e.setUint32(12, cd, true); e.setUint32(16, off, true);
+    return new Blob([...local, ...central, e.buffer], { type: "application/zip" });
+  }
+  function download(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  const base = (n) => String(n || "mark-up").replace(/\.[^.]+$/, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "") || "mark-up";
+
+  async function exportMarks(list, btn) {
+    commitText();
+    if (!list.length) return;
+    if (btn) { btn.disabled = true; btn.dataset.label = btn.dataset.label || btn.textContent; }
+    banner("");
+    const out = [];
+    try {
+      for (let i = 0; i < list.length; i++) {
+        if (btn) btn.textContent = "Exporting " + (i + 1) + " of " + list.length + "…";
+        const m = list[i], f = fileOf(m);
+        const blob = await render(m, 0, 0.92, $("burnOpt").checked);
+        const name = base(f.name) + (f.kind === "video" ? "_frame" + String(frameAt(m.t, f)).padStart(5, "0") : "_marked-up") + ".jpg";
+        out.push({ name, blob, data: new Uint8Array(await blob.arrayBuffer()) });
+      }
+      if (out.length === 1) download(out[0].blob, out[0].name);
+      else download(zip(out), base(fileOf(list[0]).name) + "_marked-frames.zip");
+      banner("Exported " + out.length + " JPEG" + (out.length === 1 ? "" : "s") + ".", true);
+    } catch (e) {
+      banner("Couldn't export: " + (e.message || e));
+    }
+    if (btn) { btn.textContent = btn.dataset.label; btn.disabled = false; }
+    paintFrames();
+  }
+  $("exportFramesBtn").addEventListener("click", (e) =>
+    exportMarks(marks.filter((m) => fileOf(m).kind === "video" && hasInk(m)), e.currentTarget));
+  $("exportImageBtn").addEventListener("click", (e) => {
+    const m = markHere() || { id: "plain", fileId: file.id, t: 0, layers: [] };
+    exportMarks([m], e.currentTarget);
+  });
+
+  // ---- Keyboard ----------------------------------------------------------
+  const KEYS = { p: "pen", h: "highlight", a: "arrow", l: "line", b: "rect", o: "ellipse", t: "text", e: "erase" };
+  document.addEventListener("keydown", (e) => {
+    if ($("work").hidden || textBox) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if ((e.ctrlKey || e.metaKey) && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
+    else if (e.ctrlKey || e.metaKey || e.altKey) return;
+    else if (e.key === " ") { e.preventDefault(); togglePlay(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+    else if (KEYS[k]) setTool(KEYS[k]);
+  });
+
+  // Nothing is saved, so warn before closing the tab with marks on it.
+  window.addEventListener("beforeunload", (e) => {
+    if (marks.some(hasInk)) { e.preventDefault(); e.returnValue = ""; }
+  });
+})();
+</script>
+</body>
+</html>
