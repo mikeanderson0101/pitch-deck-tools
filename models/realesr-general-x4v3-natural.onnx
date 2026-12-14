@@ -1,4 +1,4 @@
-pytorch2.15.0:¾‚©
+pytorch2.15.0:”œ©
 ¬
 input
 body.0.weight
@@ -8,9 +8,18 @@
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-V
-/body.0/Conv_output_0
-onnx::PRelu_242/body.1/PRelu_output_0/body.1/PRelu"PRelu
+$
+/body.0/Conv_output_0pr0_p"Relu
+$
+/body.0/Conv_output_0pr0_nx"Neg
+
+pr0_nxpr0_q"Relu
+$
+pr0_q
+onnx::PRelu_242pr0_m"Mul
++
+pr0_p
+pr0_m/body.1/PRelu_output_0"Sub
 ½
 /body.1/PRelu_output_0
 body.2.weight
@@ -20,9 +29,18 @@ V
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-V
-/body.2/Conv_output_0
-onnx::PRelu_243/body.3/PRelu_output_0/body.3/PRelu"PRelu
+$
+/body.2/Conv_output_0pr1_p"Relu
+$
+/body.2/Conv_output_0pr1_nx"Neg
+
+pr1_nxpr1_q"Relu
+$
+pr1_q
+onnx::PRelu_243pr1_m"Mul
++
+pr1_p
+pr1_m/body.3/PRelu_output_0"Sub
 ½
 /body.3/PRelu_output_0
 body.4.weight
@@ -32,9 +50,18 @@ V
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-V
-/body.4/Conv_output_0
-onnx::PRelu_244/body.5/PRelu_output_0/body.5/PRelu"PRelu
+$
+/body.4/Conv_output_0pr2_p"Relu
+$
+/body.4/Conv_output_0pr2_nx"Neg
+
+pr2_nxpr2_q"Relu
+$
+pr2_q
+onnx::PRelu_244pr2_m"Mul
++
+pr2_p
+pr2_m/body.5/PRelu_output_0"Sub
 ½
 /body.5/PRelu_output_0
 body.6.weight
@@ -44,9 +71,18 @@ V
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-V
-/body.6/Conv_output_0
-onnx::PRelu_245/body.7/PRelu_output_0/body.7/PRelu"PRelu
+$
+/body.6/Conv_output_0pr3_p"Relu
+$
+/body.6/Conv_output_0pr3_nx"Neg
+
+pr3_nxpr3_q"Relu
+$
+pr3_q
+onnx::PRelu_245pr3_m"Mul
++
+pr3_p
+pr3_m/body.7/PRelu_output_0"Sub
 ½
 /body.7/PRelu_output_0
 body.8.weight
@@ -56,9 +92,18 @@ V
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-V
-/body.8/Conv_output_0
-onnx::PRelu_246/body.9/PRelu_output_0/body.9/PRelu"PRelu
+$
+/body.8/Conv_output_0pr4_p"Relu
+$
+/body.8/Conv_output_0pr4_nx"Neg
+
+pr4_nxpr4_q"Relu
+$
+pr4_q
+onnx::PRelu_246pr4_m"Mul
++
+pr4_p
+pr4_m/body.9/PRelu_output_0"Sub
 Á
 /body.9/PRelu_output_0
 body.10.weight
@@ -68,9 +113,18 @@ V
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.10/Conv_output_0
-onnx::PRelu_247/body.11/PRelu_output_0/body.11/PRelu"PRelu
+%
+/body.10/Conv_output_0pr5_p"Relu
+%
+/body.10/Conv_output_0pr5_nx"Neg
+
+pr5_nxpr5_q"Relu
+$
+pr5_q
+onnx::PRelu_247pr5_m"Mul
+,
+pr5_p
+pr5_m/body.11/PRelu_output_0"Sub
 Â
 /body.11/PRelu_output_0
 body.12.weight
@@ -80,9 +134,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.12/Conv_output_0
-onnx::PRelu_248/body.13/PRelu_output_0/body.13/PRelu"PRelu
+%
+/body.12/Conv_output_0pr6_p"Relu
+%
+/body.12/Conv_output_0pr6_nx"Neg
+
+pr6_nxpr6_q"Relu
+$
+pr6_q
+onnx::PRelu_248pr6_m"Mul
+,
+pr6_p
+pr6_m/body.13/PRelu_output_0"Sub
 Â
 /body.13/PRelu_output_0
 body.14.weight
@@ -92,9 +155,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.14/Conv_output_0
-onnx::PRelu_249/body.15/PRelu_output_0/body.15/PRelu"PRelu
+%
+/body.14/Conv_output_0pr7_p"Relu
+%
+/body.14/Conv_output_0pr7_nx"Neg
+
+pr7_nxpr7_q"Relu
+$
+pr7_q
+onnx::PRelu_249pr7_m"Mul
+,
+pr7_p
+pr7_m/body.15/PRelu_output_0"Sub
 Â
 /body.15/PRelu_output_0
 body.16.weight
@@ -104,9 +176,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.16/Conv_output_0
-onnx::PRelu_250/body.17/PRelu_output_0/body.17/PRelu"PRelu
+%
+/body.16/Conv_output_0pr8_p"Relu
+%
+/body.16/Conv_output_0pr8_nx"Neg
+
+pr8_nxpr8_q"Relu
+$
+pr8_q
+onnx::PRelu_250pr8_m"Mul
+,
+pr8_p
+pr8_m/body.17/PRelu_output_0"Sub
 Â
 /body.17/PRelu_output_0
 body.18.weight
@@ -116,9 +197,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.18/Conv_output_0
-onnx::PRelu_251/body.19/PRelu_output_0/body.19/PRelu"PRelu
+%
+/body.18/Conv_output_0pr9_p"Relu
+%
+/body.18/Conv_output_0pr9_nx"Neg
+
+pr9_nxpr9_q"Relu
+$
+pr9_q
+onnx::PRelu_251pr9_m"Mul
+,
+pr9_p
+pr9_m/body.19/PRelu_output_0"Sub
 Â
 /body.19/PRelu_output_0
 body.20.weight
@@ -128,9 +218,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.20/Conv_output_0
-onnx::PRelu_252/body.21/PRelu_output_0/body.21/PRelu"PRelu
+&
+/body.20/Conv_output_0pr10_p"Relu
+&
+/body.20/Conv_output_0pr10_nx"Neg
+
+pr10_nxpr10_q"Relu
+&
+pr10_q
+onnx::PRelu_252pr10_m"Mul
+.
+pr10_p
+pr10_m/body.21/PRelu_output_0"Sub
 Â
 /body.21/PRelu_output_0
 body.22.weight
@@ -140,9 +239,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.22/Conv_output_0
-onnx::PRelu_253/body.23/PRelu_output_0/body.23/PRelu"PRelu
+&
+/body.22/Conv_output_0pr11_p"Relu
+&
+/body.22/Conv_output_0pr11_nx"Neg
+
+pr11_nxpr11_q"Relu
+&
+pr11_q
+onnx::PRelu_253pr11_m"Mul
+.
+pr11_p
+pr11_m/body.23/PRelu_output_0"Sub
 Â
 /body.23/PRelu_output_0
 body.24.weight
@@ -152,9 +260,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.24/Conv_output_0
-onnx::PRelu_254/body.25/PRelu_output_0/body.25/PRelu"PRelu
+&
+/body.24/Conv_output_0pr12_p"Relu
+&
+/body.24/Conv_output_0pr12_nx"Neg
+
+pr12_nxpr12_q"Relu
+&
+pr12_q
+onnx::PRelu_254pr12_m"Mul
+.
+pr12_p
+pr12_m/body.25/PRelu_output_0"Sub
 Â
 /body.25/PRelu_output_0
 body.26.weight
@@ -164,9 +281,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.26/Conv_output_0
-onnx::PRelu_255/body.27/PRelu_output_0/body.27/PRelu"PRelu
+&
+/body.26/Conv_output_0pr13_p"Relu
+&
+/body.26/Conv_output_0pr13_nx"Neg
+
+pr13_nxpr13_q"Relu
+&
+pr13_q
+onnx::PRelu_255pr13_m"Mul
+.
+pr13_p
+pr13_m/body.27/PRelu_output_0"Sub
 Â
 /body.27/PRelu_output_0
 body.28.weight
@@ -176,9 +302,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.28/Conv_output_0
-onnx::PRelu_256/body.29/PRelu_output_0/body.29/PRelu"PRelu
+&
+/body.28/Conv_output_0pr14_p"Relu
+&
+/body.28/Conv_output_0pr14_nx"Neg
+
+pr14_nxpr14_q"Relu
+&
+pr14_q
+onnx::PRelu_256pr14_m"Mul
+.
+pr14_p
+pr14_m/body.29/PRelu_output_0"Sub
 Â
 /body.29/PRelu_output_0
 body.30.weight
@@ -188,9 +323,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.30/Conv_output_0
-onnx::PRelu_257/body.31/PRelu_output_0/body.31/PRelu"PRelu
+&
+/body.30/Conv_output_0pr15_p"Relu
+&
+/body.30/Conv_output_0pr15_nx"Neg
+
+pr15_nxpr15_q"Relu
+&
+pr15_q
+onnx::PRelu_257pr15_m"Mul
+.
+pr15_p
+pr15_m/body.31/PRelu_output_0"Sub
 Â
 /body.31/PRelu_output_0
 body.32.weight
@@ -200,9 +344,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.32/Conv_output_0
-onnx::PRelu_258/body.33/PRelu_output_0/body.33/PRelu"PRelu
+&
+/body.32/Conv_output_0pr16_p"Relu
+&
+/body.32/Conv_output_0pr16_nx"Neg
+
+pr16_nxpr16_q"Relu
+&
+pr16_q
+onnx::PRelu_258pr16_m"Mul
+.
+pr16_p
+pr16_m/body.33/PRelu_output_0"Sub
 Â
 /body.33/PRelu_output_0
 body.34.weight
@@ -212,9 +365,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.34/Conv_output_0
-onnx::PRelu_259/body.35/PRelu_output_0/body.35/PRelu"PRelu
+&
+/body.34/Conv_output_0pr17_p"Relu
+&
+/body.34/Conv_output_0pr17_nx"Neg
+
+pr17_nxpr17_q"Relu
+&
+pr17_q
+onnx::PRelu_259pr17_m"Mul
+.
+pr17_p
+pr17_m/body.35/PRelu_output_0"Sub
 Â
 /body.35/PRelu_output_0
 body.36.weight
@@ -224,9 +386,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.36/Conv_output_0
-onnx::PRelu_260/body.37/PRelu_output_0/body.37/PRelu"PRelu
+&
+/body.36/Conv_output_0pr18_p"Relu
+&
+/body.36/Conv_output_0pr18_nx"Neg
+
+pr18_nxpr18_q"Relu
+&
+pr18_q
+onnx::PRelu_260pr18_m"Mul
+.
+pr18_p
+pr18_m/body.37/PRelu_output_0"Sub
 Â
 /body.37/PRelu_output_0
 body.38.weight
@@ -236,9 +407,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.38/Conv_output_0
-onnx::PRelu_261/body.39/PRelu_output_0/body.39/PRelu"PRelu
+&
+/body.38/Conv_output_0pr19_p"Relu
+&
+/body.38/Conv_output_0pr19_nx"Neg
+
+pr19_nxpr19_q"Relu
+&
+pr19_q
+onnx::PRelu_261pr19_m"Mul
+.
+pr19_p
+pr19_m/body.39/PRelu_output_0"Sub
 Â
 /body.39/PRelu_output_0
 body.40.weight
@@ -248,9 +428,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.40/Conv_output_0
-onnx::PRelu_262/body.41/PRelu_output_0/body.41/PRelu"PRelu
+&
+/body.40/Conv_output_0pr20_p"Relu
+&
+/body.40/Conv_output_0pr20_nx"Neg
+
+pr20_nxpr20_q"Relu
+&
+pr20_q
+onnx::PRelu_262pr20_m"Mul
+.
+pr20_p
+pr20_m/body.41/PRelu_output_0"Sub
 Â
 /body.41/PRelu_output_0
 body.42.weight
@@ -260,9 +449,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.42/Conv_output_0
-onnx::PRelu_263/body.43/PRelu_output_0/body.43/PRelu"PRelu
+&
+/body.42/Conv_output_0pr21_p"Relu
+&
+/body.42/Conv_output_0pr21_nx"Neg
+
+pr21_nxpr21_q"Relu
+&
+pr21_q
+onnx::PRelu_263pr21_m"Mul
+.
+pr21_p
+pr21_m/body.43/PRelu_output_0"Sub
 Â
 /body.43/PRelu_output_0
 body.44.weight
@@ -272,9 +470,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.44/Conv_output_0
-onnx::PRelu_264/body.45/PRelu_output_0/body.45/PRelu"PRelu
+&
+/body.44/Conv_output_0pr22_p"Relu
+&
+/body.44/Conv_output_0pr22_nx"Neg
+
+pr22_nxpr22_q"Relu
+&
+pr22_q
+onnx::PRelu_264pr22_m"Mul
+.
+pr22_p
+pr22_m/body.45/PRelu_output_0"Sub
 Â
 /body.45/PRelu_output_0
 body.46.weight
@@ -284,9 +491,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.46/Conv_output_0
-onnx::PRelu_265/body.47/PRelu_output_0/body.47/PRelu"PRelu
+&
+/body.46/Conv_output_0pr23_p"Relu
+&
+/body.46/Conv_output_0pr23_nx"Neg
+
+pr23_nxpr23_q"Relu
+&
+pr23_q
+onnx::PRelu_265pr23_m"Mul
+.
+pr23_p
+pr23_m/body.47/PRelu_output_0"Sub
 Â
 /body.47/PRelu_output_0
 body.48.weight
@@ -296,9 +512,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.48/Conv_output_0
-onnx::PRelu_266/body.49/PRelu_output_0/body.49/PRelu"PRelu
+&
+/body.48/Conv_output_0pr24_p"Relu
+&
+/body.48/Conv_output_0pr24_nx"Neg
+
+pr24_nxpr24_q"Relu
+&
+pr24_q
+onnx::PRelu_266pr24_m"Mul
+.
+pr24_p
+pr24_m/body.49/PRelu_output_0"Sub
 Â
 /body.49/PRelu_output_0
 body.50.weight
@@ -308,9 +533,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.50/Conv_output_0
-onnx::PRelu_267/body.51/PRelu_output_0/body.51/PRelu"PRelu
+&
+/body.50/Conv_output_0pr25_p"Relu
+&
+/body.50/Conv_output_0pr25_nx"Neg
+
+pr25_nxpr25_q"Relu
+&
+pr25_q
+onnx::PRelu_267pr25_m"Mul
+.
+pr25_p
+pr25_m/body.51/PRelu_output_0"Sub
 Â
 /body.51/PRelu_output_0
 body.52.weight
@@ -320,9 +554,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.52/Conv_output_0
-onnx::PRelu_268/body.53/PRelu_output_0/body.53/PRelu"PRelu
+&
+/body.52/Conv_output_0pr26_p"Relu
+&
+/body.52/Conv_output_0pr26_nx"Neg
+
+pr26_nxpr26_q"Relu
+&
+pr26_q
+onnx::PRelu_268pr26_m"Mul
+.
+pr26_p
+pr26_m/body.53/PRelu_output_0"Sub
 Â
 /body.53/PRelu_output_0
 body.54.weight
@@ -332,9 +575,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.54/Conv_output_0
-onnx::PRelu_269/body.55/PRelu_output_0/body.55/PRelu"PRelu
+&
+/body.54/Conv_output_0pr27_p"Relu
+&
+/body.54/Conv_output_0pr27_nx"Neg
+
+pr27_nxpr27_q"Relu
+&
+pr27_q
+onnx::PRelu_269pr27_m"Mul
+.
+pr27_p
+pr27_m/body.55/PRelu_output_0"Sub
 Â
 /body.55/PRelu_output_0
 body.56.weight
@@ -344,9 +596,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.56/Conv_output_0
-onnx::PRelu_270/body.57/PRelu_output_0/body.57/PRelu"PRelu
+&
+/body.56/Conv_output_0pr28_p"Relu
+&
+/body.56/Conv_output_0pr28_nx"Neg
+
+pr28_nxpr28_q"Relu
+&
+pr28_q
+onnx::PRelu_270pr28_m"Mul
+.
+pr28_p
+pr28_m/body.57/PRelu_output_0"Sub
 Â
 /body.57/PRelu_output_0
 body.58.weight
@@ -356,9 +617,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.58/Conv_output_0
-onnx::PRelu_271/body.59/PRelu_output_0/body.59/PRelu"PRelu
+&
+/body.58/Conv_output_0pr29_p"Relu
+&
+/body.58/Conv_output_0pr29_nx"Neg
+
+pr29_nxpr29_q"Relu
+&
+pr29_q
+onnx::PRelu_271pr29_m"Mul
+.
+pr29_p
+pr29_m/body.59/PRelu_output_0"Sub
 Â
 /body.59/PRelu_output_0
 body.60.weight
@@ -368,9 +638,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.60/Conv_output_0
-onnx::PRelu_272/body.61/PRelu_output_0/body.61/PRelu"PRelu
+&
+/body.60/Conv_output_0pr30_p"Relu
+&
+/body.60/Conv_output_0pr30_nx"Neg
+
+pr30_nxpr30_q"Relu
+&
+pr30_q
+onnx::PRelu_272pr30_m"Mul
+.
+pr30_p
+pr30_m/body.61/PRelu_output_0"Sub
 Â
 /body.61/PRelu_output_0
 body.62.weight
@@ -380,9 +659,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.62/Conv_output_0
-onnx::PRelu_273/body.63/PRelu_output_0/body.63/PRelu"PRelu
+&
+/body.62/Conv_output_0pr31_p"Relu
+&
+/body.62/Conv_output_0pr31_nx"Neg
+
+pr31_nxpr31_q"Relu
+&
+pr31_q
+onnx::PRelu_273pr31_m"Mul
+.
+pr31_p
+pr31_m/body.63/PRelu_output_0"Sub
 Â
 /body.63/PRelu_output_0
 body.64.weight
@@ -392,9 +680,18 @@ Y
 kernel_shape@@ *
 pads@@@@ *
 strides@@ 
-Y
-/body.64/Conv_output_0
-onnx::PRelu_274/body.65/PRelu_output_0/body.65/PRelu"PRelu
+&
+/body.64/Conv_output_0pr32_p"Relu
+&
+/body.64/Conv_output_0pr32_nx"Neg
+
+pr32_nxpr32_q"Relu
+&
+pr32_q
+onnx::PRelu_274pr32_m"Mul
+.
+pr32_p
+pr32_m/body.65/PRelu_output_0"Sub
 Â
 /body.65/PRelu_output_0
 body.66.weight
