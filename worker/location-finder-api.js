@@ -96,7 +96,7 @@ Return:
 - confidence: how sure you are of the location.
 - view_description: one sentence on the camera position and direction in this image.
 - folder_name: short name for a folder, letters, digits and hyphens only.
-- queries: 6 to 8 short image-search queries, used on Google Images and on photo archives such as Wikimedia Commons. Keep each to 2-6 words and lead with the most specific official name. The goal is a wealth of photos of this exact room or spot, so vary them: official room name, common nickname, the main subject, the site plus the feature, and the room as a whole ("interior", "hall"). If a direction is given, make at least half the queries serve it (for example "blue whale from below" or "ocean life hall looking up"). No quotes or operators.
+- queries: 6 to 8 short image-search queries, used on Google Images and on photo archives such as Wikimedia Commons. Keep each to 2-6 words and lead with the most specific official name. The goal is a wealth of photos of this exact room or spot, so vary them: official room name, common nickname, the main subject, the site plus the feature, and the room as a whole ("interior", "hall"). Cover the place from different positions too (for example "from balcony", "from below", "entrance", "wide view"), not only the reference's own framing. If a direction is given, make at least half the queries serve it (for example "blue whale from below" or "ocean life hall looking up"). No quotes or operators.
 - question and options: ask ONE question only when the answer would change which photos are wanted, typically which viewpoint the user wants when the place is photographed from clearly different positions (for example floor level looking up versus from the balcony). Give 2 to 4 options, each with a short label, a view_hint describing that viewpoint for a photo reviewer, and an extra_query (2-5 words) that would find it. If the image, note or direction already make the wanted view clear, set question to "" and options to []. If confidence is low, instead ask where the photo was taken, with your best guesses as options.`;
 
 const RANK_SCHEMA = {
@@ -127,14 +127,25 @@ TARGET VIEW: {TARGET}
 
 After the reference come {N} numbered CANDIDATE photos found online. They will be used as visual reference for recreating this exact location, so judge each on whether it truly shows the same place and how useful it is.
 
-The TARGET VIEW is the camera position the user asked for. The reference only identifies the place; when the TARGET VIEW differs from the reference's camera view, a candidate that copies the reference's camera position does NOT show the target view. For example, if the reference was taken from a balcony but the target is "from below looking up", a balcony shot has shows_target_view false.
+{RUBRIC}
+- 6: a different part of the same small venue this spot belongs to (another corner of the same hall, club, courtyard or exhibit), kind "surroundings". It helps show the setting.
+- 3-5: the same site but an unrelated area (for a hotel: the lobby, main pool or beach), or the right place but poor quality.
+- 0-2: a different place, or not a usable photo (map, diagram, drawing, logo, text, collage, heavy watermark, a person filling the frame).
+Be strict: a wrong room that merely looks similar is not a match.`;
+
+const RUBRIC_TARGET = `The TARGET VIEW is the camera position the user asked for. The reference only identifies the place; when the TARGET VIEW differs from the reference's camera view, a candidate that copies the reference's camera position does NOT show the target view. For example, if the reference was taken from a balcony but the target is "from below looking up", a balcony shot has shows_target_view false.
 
 For every candidate return its index, shows_target_view (true only if it is the same place AND its camera position matches the TARGET VIEW), a score from 0 to 10, a kind, and a note of at most 6 words describing what it shows (used in the file name, for example "from below, looking up").
 - 9-10: the same place from the TARGET VIEW, clear and well lit. kind "same-view".
-- 6-8: clearly the same place from another angle ("nearby-angle"), or useful surroundings or detail.
-- 3-5: the same site but a different room or area, or the right place but poor quality.
-- 0-2: a different place, or not a usable photo (map, diagram, drawing, logo, text, collage, heavy watermark, a person filling the frame).
-Be strict: a wrong room that merely looks similar is not a match.`;
+- 6-8: clearly the same place from another angle ("nearby-angle"), or useful surroundings or detail.`;
+
+// No view was asked for: the reference only says WHERE. Every good photo of the place counts.
+const RUBRIC_VARIED = `The user did not ask for a particular view. The reference only identifies the place: do NOT favor candidates that look like the reference or share its framing. A clear photo of this exact place from a completely different camera position is worth just as much as one that matches the reference.
+
+For every candidate return its index, shows_target_view (always false here), a score from 0 to 10, a kind, and a note of at most 6 words naming the camera position and what it shows (used in the file name, for example "from balcony, whole hall").
+- 9-10: unmistakably this exact place, sharp and well lit, and it shows the space well, from ANY camera position.
+- 6-8: clearly this exact place but less informative: partly blocked, crowded, dim, tightly cropped or small in frame.
+kind describes the camera position only, not quality: "same-view" if it roughly matches the reference's camera position, "nearby-angle" for any other position in the same place, "surroundings" for a wider view or the adjoining area, "detail" for a close-up of part of it.`;
 
 // ---------------------------------------------------------------------------
 // HELPERS
@@ -426,15 +437,17 @@ async function handleRank(body, env) {
   }
   const direction = clip(body.direction, 500);
   const wanted = clip(body.wanted, 400);
-  // The user's own emphasis wins, then the viewpoint they picked, then the reference's camera.
-  const target = [direction, wanted].filter(Boolean).join(". Also: ") || "the same camera position as the reference";
+  // The user's own emphasis wins, then the viewpoint they picked. With neither, the
+  // reference only identifies the place and every good view of it counts equally.
+  const target = [direction, wanted].filter(Boolean).join(". Also: ");
   const content = [{ type: "text", text: "REFERENCE:" }, imageBlock(body.reference)];
   thumbs.forEach((t, i) => content.push({ type: "text", text: "CANDIDATE " + (i + 1) + ":" }, imageBlock(t)));
   content.push({
     type: "text",
     text: RANK_PROMPT.replace("{PLACE}", () => clip(body.place, 300) || "(unknown)")
       .replace("{VIEW}", () => clip(body.view, 400) || "(not described)")
-      .replace("{TARGET}", () => target)
+      .replace("{TARGET}", () => target || "(none: a varied set of views of this place is wanted)")
+      .replace("{RUBRIC}", () => (target ? RUBRIC_TARGET : RUBRIC_VARIED))
       .replace("{N}", () => String(thumbs.length)),
   });
   const ranked = await claudeJson(env, content, RANK_SCHEMA, "low");
@@ -443,7 +456,7 @@ async function handleRank(body, env) {
     const ok = Number.isInteger(r.index) && r.index >= 1 && r.index <= thumbs.length && !seen.has(r.index);
     seen.add(r.index);
     return ok;
-  }).map((r) => adjustForTarget(r));
+  }).map((r) => (target ? adjustForTarget(r) : { index: r.index, score: r.score, kind: r.kind, note: r.note }));
   return { results, budget: await budgetStatus(env) };
 }
 
@@ -464,26 +477,92 @@ function adjustForTarget(r) {
   return out;
 }
 
-/** Streams one remote image back to the page with CORS headers. */
-async function relayImage(target, origin) {
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const BLOCKED_MSG = "That site doesn't allow its photos to be fetched. Right-click the photo, choose Copy image, then press Ctrl+V on this page (or save it and drag it in).";
+
+function parseHttpUrl(value, base) {
   let u;
-  try { u = new URL(target); } catch (e) { throw new HttpError(400, "That link isn't a web address."); }
-  if (u.protocol !== "https:" && u.protocol !== "http:") throw new HttpError(400, "That link isn't a web address.");
-  let r;
-  try {
-    r = await fetch(u.toString(), { headers: { "User-Agent": USER_AGENT, "Accept": "image/*" } });
-  } catch (e) {
-    throw new HttpError(502, "That image could not be fetched.");
+  try { u = new URL(value, base); } catch (e) { return null; }
+  return u.protocol === "https:" || u.protocol === "http:" ? u : null;
+}
+
+/** Fetches a link the way a browser would; some sites refuse one Referer and accept another. */
+async function fetchLikeBrowser(u, accept) {
+  let last = null;
+  for (const referer of [u.origin + "/", "https://www.google.com/", ""]) {
+    const headers = { "User-Agent": BROWSER_UA, "Accept": accept, "Accept-Language": "en-US,en;q=0.9" };
+    if (referer) headers["Referer"] = referer;
+    try {
+      const r = await fetch(u.toString(), { headers, redirect: "follow" });
+      if (r.ok) return r;
+      last = r;
+      if (r.status === 404 || r.status === 410) break;
+    } catch (e) { /* try the next way */ }
   }
-  const type = (r.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-  if (!r.ok || !type.startsWith("image/") || type === "image/svg+xml") {
-    throw new HttpError(415, r.ok ? "That link is not a photo." : "That image could not be fetched (" + r.status + ").");
+  return last;
+}
+
+/** Finds the main photo of a web page: its og:image / twitter:image, or the image a Google Images link points at. */
+async function imageFromPage(r, pageUrl) {
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let html = "";
+  while (html.length < 600000) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    html += decoder.decode(value, { stream: true });
+    if (html.includes("</head>")) break;
   }
-  if (Number(r.headers.get("Content-Length") || 0) > MAX_FETCH_BYTES) throw new HttpError(413, "That image is too large.");
-  return new Response(r.body, {
-    status: 200,
-    headers: { ...cors(origin), "Content-Type": type, "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
-  });
+  try { await reader.cancel(); } catch (e) { /* already closed */ }
+  const metas = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const key of ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"]) {
+    for (const tag of metas) {
+      const name = /\b(?:property|name)\s*=\s*["']?([^"'\s>]+)/i.exec(tag);
+      if (!name || name[1].toLowerCase() !== key) continue;
+      const content = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+      const raw = content && (content[1] || content[2] || content[3]);
+      const found = raw && parseHttpUrl(raw.replace(/&amp;/g, "&"), pageUrl);
+      if (found) return found;
+    }
+  }
+  const link = /<link\b[^>]*\brel\s*=\s*["']?image_src["']?[^>]*>/i.exec(html);
+  const href = link && /\bhref\s*=\s*["']([^"']+)/i.exec(link[0]);
+  return href ? parseHttpUrl(href[1].replace(/&amp;/g, "&"), pageUrl) : null;
+}
+
+/**
+ * Streams one remote image back to the page with CORS headers. If the link is a
+ * web page rather than a photo, its main photo is used instead.
+ */
+async function relayImage(target, origin) {
+  let u = parseHttpUrl(target);
+  if (!u) throw new HttpError(400, "That link isn't a web address.");
+  // A Google Images result link carries the real photo's address in it.
+  const inner = u.searchParams.get("imgurl") || u.searchParams.get("mediaurl");
+  if (inner && parseHttpUrl(inner)) u = parseHttpUrl(inner);
+
+  for (let hop = 0; hop < 2; hop++) {
+    const r = await fetchLikeBrowser(u, hop ? "image/avif,image/webp,image/*,*/*;q=0.8" : "image/avif,image/webp,image/*,text/html;q=0.9,*/*;q=0.8");
+    if (!r) throw new HttpError(502, "That link could not be reached. Check it and try again.");
+    if (!r.ok) {
+      if (r.status === 404 || r.status === 410) throw new HttpError(404, "Nothing was found at that link. Check it and try again.");
+      throw new HttpError(415, BLOCKED_MSG);
+    }
+    const type = (r.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    if (type.startsWith("image/") && type !== "image/svg+xml") {
+      if (Number(r.headers.get("Content-Length") || 0) > MAX_FETCH_BYTES) throw new HttpError(413, "That image is too large.");
+      return new Response(r.body, {
+        status: 200,
+        headers: { ...cors(origin), "Content-Type": type, "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
+      });
+    }
+    if (hop === 0 && (type === "text/html" || type === "application/xhtml+xml")) {
+      const found = await imageFromPage(r, u);
+      if (found) { u = found; continue; }
+    }
+    break;
+  }
+  throw new HttpError(415, "No photo was found at that link. Right-click the photo itself, choose Copy image, then press Ctrl+V on this page.");
 }
 
 export default {

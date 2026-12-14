@@ -76,7 +76,7 @@
     <span class="filename" id="fileName"></span>
     <div id="previewWrap" hidden><img id="previewImg" alt="Your reference photo"></div>
 
-    <label class="lf-field" id="urlField">Or paste a link to a photo
+    <label class="lf-field" id="urlField">Or paste a link to a photo or a page (you can also copy a photo and press Ctrl+V here)
       <input type="url" id="urlInput" placeholder="https://&hellip;" autocomplete="off">
     </label>
     <label class="lf-field">What is it? (optional, but it helps)
@@ -95,7 +95,7 @@
     <label class="lf-field" id="passField" hidden>Passcode
       <input type="password" id="passInput" autocomplete="off">
     </label>
-    <button class="btn primary large" id="goBtn" type="button" style="margin-top:18px;">Find matching photos</button>
+    <button class="btn primary large" id="goBtn" type="button" style="margin-top:18px;">Find photos of this place</button>
   </section>
 
   <section class="card" id="statusSection" hidden>
@@ -146,7 +146,10 @@
   const API_BASE = "https://location-finder-api.michael-graves-anderson.workers.dev";
 
   const BATCH = 48;             // thumbnails shown to Claude per ranking call
-  const MIN_LONG_EDGE = 1200;   // "high quality" floor, in pixels
+  const MIN_LONG_EDGE = 700;    // smallest long edge kept, in pixels
+  const MAX_CHECKED = 192;      // most photos Claude will look at in one run (keeps a run under about 30 cents)
+  // Social sites show a preview in search results but won't hand over the photo itself.
+  const NO_DOWNLOAD = /^https?:\/\/(lookaside\.[a-z]+\.com|[^/]*\.cdninstagram\.com|[^/]*\.fbcdn\.net|www\.tiktok\.com\/api)\//i;
   const MATCH_SCORE = 6;        // Claude's score needed to make the folder
 
   const dropzone = $("dropzone"), fileInput = $("fileInput"), fileNameEl = $("fileName");
@@ -320,6 +323,22 @@
     if (f) { urlInput.value = ""; setFile(f, f.name); }
   });
 
+  // Ctrl+V: a copied image is used directly; a copied link goes in the link box.
+  document.addEventListener("paste", (e) => {
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for (const it of items) {
+      if (it.kind === "file" && it.type.startsWith("image/")) {
+        const f = it.getAsFile();
+        if (f) { e.preventDefault(); urlInput.value = ""; setFile(f, "pasted photo"); }
+        return;
+      }
+    }
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const text = ((e.clipboardData && e.clipboardData.getData("text")) || "").trim();
+    if (/^https?:\/\/\S+$/i.test(text)) { e.preventDefault(); urlInput.value = text; urlInput.focus(); }
+  });
+
   // ---- the run -----------------------------------------------------------
 
   function reset() {
@@ -337,9 +356,20 @@
       const link = urlInput.value.trim();
       if (link) {
         progress("Fetching the photo from that link…");
+        if (!/^https?:\/\//i.test(link)) throw new Error("That doesn't look like a link. It should start with https://");
+        let blob = null;
         const resp = await api("/fetch", { url: link });
-        if (!resp.ok) { let d = null; try { d = await resp.json(); } catch (e) { /* not JSON */ } throw new Error((d && d.error) || "That link could not be fetched."); }
-        if (!(await setFile(await resp.blob(), link))) return;
+        if (resp.ok) blob = await resp.blob();
+        else {
+          // Some sites refuse the server but let your own browser in.
+          try {
+            const direct = await fetch(link, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" });
+            if (direct.ok && (direct.headers.get("Content-Type") || "").startsWith("image/")) blob = await direct.blob();
+          } catch (e) { /* blocked there too */ }
+        }
+        if (!blob) { let d = null; try { d = await resp.json(); } catch (e) { /* not JSON */ } throw new Error((d && d.error) || "That link could not be fetched."); }
+        if (!(await setFile(blob, link))) return;
+        urlInput.value = "";
       }
       if (!file) throw new Error("Add a photo, or paste a link to one, first.");
 
@@ -360,6 +390,10 @@
           b.addEventListener("click", () => collect(opt.view_hint || opt.label, opt.extra_query));
           optionList.appendChild(b);
         });
+        const mix = document.createElement("button");
+        mix.type = "button"; mix.className = "btn"; mix.textContent = "A mix of all views";
+        mix.addEventListener("click", () => collect("", ""));
+        optionList.appendChild(mix);
         questionWrap.hidden = false;
         return;   // collect() runs when the question is answered
       }
@@ -395,7 +429,6 @@
     objectUrls = [];
     resultGrid.textContent = "";
     const TARGET = Number($("countInput").value) || 20;
-    const MAX_CANDIDATES = Math.min(TARGET * 3, BATCH * 4);   // thumbnails Claude scores
     const direction = $("directionInput").value.trim();
     setBusy(true);
     $("refineBtn").disabled = true;
@@ -404,67 +437,90 @@
       progress("Searching Google Images and photo archives…", 0.05);
       const queries = [directionQuery, extraQuery].filter(Boolean).concat(analysis.queries || []).slice(0, 8);
       const found = await apiJson("/search", { queries });
-      const big = found.candidates.filter((c) => !c.width || Math.max(c.width, c.height) >= MIN_LONG_EDGE);
+      const big = found.candidates.filter((c) => (!c.width || Math.max(c.width, c.height) >= MIN_LONG_EDGE) && !NO_DOWNLOAD.test(c.full));
       if (!big.length) {
         throw new Error(found.failedSources.length && !found.candidates.length
           ? "The photo archives couldn't be reached just now. Please try again in a few minutes."
           : "No large photos of this place turned up. Try adding the place's name to the description.");
       }
 
-      // 2. Pull small previews and drop near-duplicates.
-      const tryList = big.slice(0, Math.round(MAX_CANDIDATES * 1.6));
-      const previews = await pool(tryList, 8, async (c) => {
-        const blob = await fetchImage(c.thumb, c.thumbSig, 15000);
-        const bitmap = await createImageBitmap(blob);
-        const item = { c, b64: jpegB64(bitmap, 384, 0.7), hash: dhash(bitmap), thumbBlob: blob };
-        bitmap.close();
-        return item;
-      }, (n) => progress("Looking at previews… " + n + " of " + tryList.length, 0.1 + 0.3 * n / tryList.length));
-      const cands = [];
-      for (const p of previews) {
-        if (!p || cands.some((k) => distance(k.hash, p.hash) <= 6)) continue;
-        cands.push(p);
-        if (cands.length === MAX_CANDIDATES) break;
+      // 2-4. Work through the search results in rounds until the folder is full:
+      // pull previews, let Claude pick the real matches, download those full size.
+      // A hard-to-find place needs more rounds; a famous one is done in the first.
+      const place = [analysis.specific_spot, analysis.location_name].filter(Boolean).join(", ");
+      const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+      const varied = !direction && !viewHint;
+      const cands = [], got = [];
+      let pos = 0, rankFailed = 0, rankOk = 0;
+      while (got.length < TARGET && cands.length < MAX_CHECKED && pos < big.length) {
+        const round = cands.length ? BATCH : Math.min(Math.max(BATCH, TARGET * 3), MAX_CHECKED);
+        const want = Math.min(round, MAX_CHECKED - cands.length);
+        const base = 0.1 + 0.85 * Math.min(1, Math.max(got.length / TARGET, cands.length / MAX_CHECKED));
+
+        // previews, minus near-duplicates of anything already seen
+        const fresh = [];
+        while (fresh.length < want && pos < big.length) {
+          const slice = big.slice(pos, pos + Math.round((want - fresh.length) * 1.5) + 4);
+          pos += slice.length;
+          const previews = await pool(slice, 8, async (c) => {
+            const blob = await fetchImage(c.thumb, c.thumbSig, 15000);
+            const bitmap = await createImageBitmap(blob);
+            const item = { c, b64: jpegB64(bitmap, 384, 0.7), hash: dhash(bitmap), thumbBlob: blob };
+            bitmap.close();
+            return item;
+          }, (n) => progress("Looking at previews… " + (cands.length + fresh.length + n) + " so far", base));
+          for (const p of previews) {
+            if (!p || fresh.length >= want || cands.concat(fresh).some((k) => distance(k.hash, p.hash) <= 6)) continue;
+            fresh.push(p);
+          }
+        }
+        if (!fresh.length) break;
+        cands.push(...fresh);
+
+        // Claude picks the real matches, in batches it can compare at once
+        const batches = [];
+        for (let i = 0; i < fresh.length; i += BATCH) batches.push(fresh.slice(i, i + BATCH));
+        progress("Claude is checking " + fresh.length + " photos against yours… (" + got.length + " of " + TARGET + " found)", base + 0.02);
+        const rankedBatches = await pool(batches, 2, async (batch) => {
+          const ranked = await apiJson("/rank", {
+            reference, place, view: analysis.view_description, wanted: viewHint, direction,
+            thumbs: batch.map((p) => p.b64),
+          });
+          showBudget(ranked.budget);
+          return ranked.results.map((r) => ({ r, p: batch[r.index - 1] }));
+        });
+        rankedBatches.forEach((b) => (b === null ? rankFailed++ : rankOk++));
+        const picks = rankedBatches.filter(Boolean).flat()
+          .filter(({ r }) => r.score >= MATCH_SCORE && r.kind !== "not-a-match")
+          .sort((a, b) => b.r.score - a.r.score);
+
+        // full-size files for the matches
+        const fulls = await pool(picks, 4, async (pick) => {
+          const blob = await fetchImage(pick.p.c.full, pick.p.c.fullSig, 60000);
+          if (!EXT[blob.type]) return null;
+          const bitmap = await createImageBitmap(blob);
+          const size = [bitmap.width, bitmap.height];
+          bitmap.close();
+          return Math.max(size[0], size[1]) >= MIN_LONG_EDGE ? { ...pick, blob, size, ext: EXT[blob.type] } : null;
+        }, (n) => progress("Downloading full-size photos… " + n + " of " + picks.length, base + 0.04));
+        got.push(...fulls.filter(Boolean));
       }
       if (!cands.length) throw new Error("The photos that were found couldn't be loaded. Please try again.");
+      if (!rankOk && rankFailed) throw new Error("Claude couldn't compare the photos. Please try again.");
 
-      // 3. Claude picks the real matches, in batches it can compare at once.
-      const place = [analysis.specific_spot, analysis.location_name].filter(Boolean).join(", ");
-      const batches = [];
-      for (let i = 0; i < cands.length; i += BATCH) batches.push(cands.slice(i, i + BATCH));
-      let scored = 0;
-      progress("Claude is comparing " + cands.length + " photos with yours…", 0.45);
-      const rankedBatches = await pool(batches, 2, async (batch) => {
-        const ranked = await apiJson("/rank", {
-          reference, place, view: analysis.view_description, wanted: viewHint, direction,
-          thumbs: batch.map((p) => p.b64),
-        });
-        showBudget(ranked.budget);
-        scored += batch.length;
-        progress("Claude is comparing photos with yours… " + scored + " of " + cands.length, 0.45 + 0.15 * scored / cands.length);
-        return ranked.results.map((r) => ({ r, p: batch[r.index - 1] }));
-      });
-      if (rankedBatches.every((b) => b === null)) throw new Error("Claude couldn't compare the photos. Please try again.");
-      const picks = rankedBatches.filter(Boolean).flat()
-        .filter(({ r }) => r.score >= MATCH_SCORE && r.kind !== "not-a-match")
-        .sort((a, b) => b.r.score - a.r.score);
-
-      // 4. Fetch the full-size files for the best ones.
-      const wanted = picks.slice(0, Math.round(TARGET * 1.4) + 4);
-      const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-      const fulls = await pool(wanted, 4, async (pick) => {
-        const blob = await fetchImage(pick.p.c.full, pick.p.c.fullSig, 60000);
-        if (!EXT[blob.type]) return null;
-        const bitmap = await createImageBitmap(blob);
-        const size = [bitmap.width, bitmap.height];
-        bitmap.close();
-        return Math.max(size[0], size[1]) >= MIN_LONG_EDGE ? { ...pick, blob, size, ext: EXT[blob.type] } : null;
-      }, (n) => progress("Downloading full-size photos… " + n + " of " + wanted.length, 0.6 + 0.35 * n / wanted.length));
-      // Two archives can carry the same photo at different sizes; keep the first.
-      for (let i = 0; i < fulls.length; i++) {
-        if (fulls[i] && fulls.slice(0, i).some((f) => f && distance(f.p.hash, fulls[i].p.hash) <= 4)) fulls[i] = null;
+      // Best first. With no view asked for, the photo only says where, so mix the
+      // camera positions instead of leading with twenty copies of its framing.
+      got.sort((a, b) => b.r.score - a.r.score);
+      if (varied) {
+        const groups = {};
+        got.forEach((x) => (groups[x.r.kind] = groups[x.r.kind] || []).push(x));
+        const order = ["nearby-angle", "same-view", "surroundings", "detail"].map((k) => groups[k] || []);
+        const mixed = [];
+        // other angles are usually the biggest group, so they get two turns per round
+        while (order.some((g) => g.length)) [0, 1, 0, 2, 3].forEach((i) => { if (order[i].length) mixed.push(order[i].shift()); });
+        got.splice(0, got.length, ...mixed);
       }
-      const got = fulls.filter(Boolean).slice(0, TARGET);
+      got.splice(TARGET);
 
       // 5. Build the folder.
       progress("Packing the folder…", 0.97);
