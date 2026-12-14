@@ -198,7 +198,7 @@
   <section class="card dropzone" id="dropSection">
     <input type="file" id="fileInput" accept="video/*,image/*" hidden>
     <button class="btn primary" id="chooseFileBtn" type="button">Choose a video or image</button>
-    <p class="hint">or drag &amp; drop it here &mdash; it stays on your machine until you publish</p>
+    <p class="hint">or drag &amp; drop it here &mdash; it never leaves your computer</p>
     <span class="filename" id="fileName"></span>
   </section>
 
@@ -285,22 +285,8 @@
         </div>
 
         <div class="card tight" id="shareCard">
-          <h2 class="side-title">Share</h2>
-          <div id="publishWrap">
-            <p class="empty" id="publishBlurb">Publishing uploads every version and note, then hands you one link the whole team can open.</p>
-            <button class="btn primary large" id="publishBtn" type="button">Publish &amp; get link</button>
-            <div class="progress-wrap" id="upWrap" hidden>
-              <div class="progress-bar"><div class="progress-fill" id="upFill"></div></div>
-              <div class="progress-status" id="upStatus">Uploading&hellip;</div>
-            </div>
-          </div>
-          <div id="linkWrap" hidden>
-            <p class="empty">Anyone with this link can watch every version and comment.</p>
-            <div class="sharebox">
-              <input type="text" id="shareUrl" readonly>
-              <button class="btn" id="copyBtn" type="button">Copy</button>
-            </div>
-          </div>
+          <h2 class="side-title">Save</h2>
+          <p class="empty">Everything stays in this browser tab and nothing is uploaded. Export notes to keep them, and import them later alongside the same files.</p>
           <div class="action-row" style="margin-top:14px;">
             <button class="btn small" id="exportBtn" type="button">Export notes</button>
             <button class="btn small" id="importBtn" type="button">Import</button>
@@ -328,13 +314,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
 
-  // The Cloudflare Worker (worker/video-review-api.js), deployed as video-review-api.
-  const API_BASE = "https://video-review-api.michael-graves-anderson.workers.dev";
-  const BACKEND_READY = !!API_BASE && API_BASE.indexOf("PLACEHOLDER") !== 0;
-
-  // R2 rejects multipart parts under 5 MiB (last part excepted), so anything at
-  // or below one part goes up as a single PUT instead.
-  const PART_SIZE = 8 * 1024 * 1024;
+  // Local only: files are opened straight from disk and nothing is uploaded.
   const ASSUMED_FPS = 30;          // only used for the frame-step buttons
   const NEAR = 0.35;               // seconds either side of a note that reveal its drawing
   const COLORS = ["#ff3b30", "#ffcc00", "#34c759", "#0a84ff", "#ffffff", "#000000"];
@@ -351,7 +331,6 @@
   // ---- State -------------------------------------------------------------
   // A shot holds many versions; a note belongs to the version it was made on
   // but stays visible on later ones until it is marked complete.
-  let shotId = null;               // set once published, or when opened from a share link
   let shotTitle = "";
   let versions = [];               // {n, name, kind, file, url, duration}; kind is "video" or "image"
   let activeV = 1;
@@ -408,18 +387,6 @@
       video.src = ver.url;
       video.load();
     }
-  }
-
-  // Per-shot record of which notes this browser created, so only their author
-  // is offered a delete button.
-  function secretStore(id) {
-    try { return JSON.parse(localStorage.getItem("vr-secrets-" + id) || "{}"); }
-    catch (e) { return {}; }
-  }
-  function rememberSecret(id, noteId, secret) {
-    const s = secretStore(id);
-    s[noteId] = secret;
-    try { localStorage.setItem("vr-secrets-" + id, JSON.stringify(s)); } catch (e) {}
   }
 
   // ---- Canvas sizing -----------------------------------------------------
@@ -541,34 +508,7 @@
     if (!file) return;
     if (!isMediaFile(file)) { banner("That doesn't look like a video or image file."); return; }
     banner("");
-
-    if (!shotId) {                       // still local — just hold it in memory
-      switchVersion(addVersionLocal(file));
-      return;
-    }
-    // Published already: upload the new version, then switch to it.
-    const btn = $("addVersionBtn");
-    btn.disabled = true;
-    try {
-      upProgress(3, "Adding version…");
-      const created = await api("/api/shots/" + shotId + "/versions", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: file.name, contentType: file.type || "video/mp4", size: file.size })
-      });
-      await uploadVideo(shotId, created.version, file);
-      versions.push({
-        n: created.version, name: file.name, kind: kindOf(file.type), file: null,
-        url: API_BASE + "/v/" + shotId + "/" + created.version, duration: 0
-      });
-      upProgress(100, "v" + created.version + " added.");
-      setTimeout(() => { $("upWrap").hidden = true; }, 1500);
-      switchVersion(created.version);
-    } catch (e) {
-      banner("Couldn't add that version: " + (e.message || e));
-      $("upWrap").hidden = true;
-    }
-    btn.disabled = false;
+    switchVersion(addVersionLocal(file));
   });
 
   // ---- Loading the first video ------------------------------------------
@@ -600,17 +540,7 @@
     if (e.dataTransfer.files && e.dataTransfer.files[0]) loadFirstFile(e.dataTransfer.files[0]);
   });
 
-  $("shotName").addEventListener("change", async () => {
-    shotTitle = $("shotName").value.trim();
-    if (!shotId) return;
-    try {
-      await fetch(API_BASE + "/api/shots/" + shotId, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: shotTitle })
-      });
-    } catch (e) { banner("Couldn't save the shot name."); }
-  });
+  $("shotName").addEventListener("change", () => { shotTitle = $("shotName").value.trim(); });
 
   video.addEventListener("loadedmetadata", fitStage);
   still.addEventListener("load", fitStage);
@@ -720,25 +650,11 @@
     redraw(); paintNotes();
   }
 
-  async function setStatus(id, status) {
+  function setStatus(id, status) {
     const c = notes.find((x) => x.id === id);
     if (!c) return;
-    const previous = c.status;
     c.status = status;
     paintNotes(); paintVersionSelect();
-    if (!shotId) return;
-    try {
-      const res = await fetch(API_BASE + "/api/shots/" + shotId + "/notes/" + id, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status })
-      });
-      if (!res.ok) throw new Error("status not saved");
-    } catch (e) {
-      c.status = previous;
-      paintNotes(); paintVersionSelect();
-      banner("Couldn't save that status change — you may be offline.");
-    }
   }
 
   function paintNotes() {
@@ -765,7 +681,6 @@
       return;
     }
 
-    const secrets = shotId ? secretStore(shotId) : {};
     for (const c of vis) {
       const carried = c.v !== activeV;
       const el = document.createElement("div");
@@ -822,9 +737,7 @@
       sel.addEventListener("change", (e) => { e.stopPropagation(); setStatus(c.id, e.target.value); });
       foot.appendChild(sel);
 
-      // Only the browser that wrote a note (local, or holding its secret)
-      // gets to remove it. Status, by contrast, is everyone's to change.
-      if (!shotId || secrets[c.id]) {
+      {
         const del = document.createElement("button");
         del.className = "cdel";
         del.type = "button";
@@ -844,16 +757,8 @@
     paintNotes(); redraw();
   });
 
-  async function removeNote(id) {
-    const c = notes.find((x) => x.id === id);
-    if (!c) return;
-    if (shotId) {
-      const secret = secretStore(shotId)[id];
-      try {
-        await fetch(API_BASE + "/api/shots/" + shotId + "/notes/" + id +
-                    "?secret=" + encodeURIComponent(secret || ""), { method: "DELETE" });
-      } catch (e) { banner("Couldn't delete that note — you may be offline."); return; }
-    }
+  function removeNote(id) {
+    if (!notes.some((x) => x.id === id)) return;
     notes = notes.filter((x) => x.id !== id);
     if (selectedId === id) selectedId = null;
     redraw(); paintNotes(); paintVersionSelect();
@@ -882,7 +787,7 @@
     $("composeWrap").hidden = true;
     redraw();
   }
-  async function saveNote() {
+  function saveNote() {
     const text = $("noteText").value.trim();
     if (!text && !strokes.length) { banner("Add a note or a scribble first."); return; }
     banner("");
@@ -895,20 +800,6 @@
     cancelCompose();
     selectedId = c.id;
     redraw(); paintNotes(); paintVersionSelect();
-
-    if (shotId) {
-      try {
-        const saved = await api("/api/shots/" + shotId + "/notes", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(c)
-        });
-        rememberSecret(shotId, c.id, saved.secret);
-        paintNotes();
-      } catch (e) {
-        banner("That note is on screen but didn't reach the server — reload before trusting it.");
-      }
-    }
   }
   $("addNoteBtn").addEventListener("click", startCompose);
   $("cancelNoteBtn").addEventListener("click", cancelCompose);
@@ -1172,212 +1063,7 @@
   }
   $("framesBtn").addEventListener("click", exportFrames);
 
-  // ---- Publishing --------------------------------------------------------
-  function api(path, opts) {
-    return fetch(API_BASE + path, opts).then(async (r) => {
-      if (!r.ok) throw new Error((await r.text()) || r.status);
-      return r.json();
-    });
-  }
-  function upProgress(pct, msg) {
-    $("upWrap").hidden = false;
-    $("upFill").style.width = Math.round(pct) + "%";
-    $("upStatus").textContent = msg;
-  }
-
-  async function uploadVideo(id, vnum, file) {
-    const total = file.size;
-    if (total <= PART_SIZE) {
-      upProgress(10, "Uploading v" + vnum + "…");
-      const r = await fetch(API_BASE + "/api/shots/" + id + "/video?v=" + vnum, {
-        method: "PUT",
-        headers: { "content-type": file.type || "video/mp4" },
-        body: file
-      });
-      if (!r.ok) throw new Error("upload failed");
-      return;
-    }
-    // Bigger files go up in parts, both to dodge the Worker request-size cap
-    // and to give an honest progress bar.
-    const start = await api("/api/shots/" + id + "/upload/start?v=" + vnum, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ contentType: file.type || "video/mp4" })
-    });
-    const parts = [];
-    let sent = 0, n = 0;
-    for (let off = 0; off < total; off += PART_SIZE) {
-      n++;
-      const chunk = file.slice(off, Math.min(off + PART_SIZE, total));
-      const res = await api("/api/shots/" + id + "/upload/part?v=" + vnum + "&uploadId=" +
-                            encodeURIComponent(start.uploadId) + "&part=" + n, {
-        method: "PUT", body: chunk
-      });
-      parts.push({ partNumber: n, etag: res.etag });
-      sent += chunk.size;
-      upProgress((sent / total) * 90, "Uploading v" + vnum + "… " + Math.round((sent / total) * 100) + "%");
-    }
-    await api("/api/shots/" + id + "/upload/complete?v=" + vnum, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ uploadId: start.uploadId, parts: parts })
-    });
-  }
-
-  async function publish() {
-    if (!versions.length) { banner("Load a video first."); return; }
-    const btn = $("publishBtn");
-    btn.disabled = true;
-    banner("");
-    try {
-      upProgress(2, "Creating shot…");
-      const created = await api("/api/shots", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          title: $("shotName").value.trim() || shotTitle || "Untitled shot",
-          versions: versions.map((v) => ({
-            n: v.n, name: v.name, duration: v.duration,
-            contentType: v.file ? (v.file.type || "video/mp4") : (v.kind === "image" ? "image/jpeg" : "video/mp4"),
-            size: v.file ? v.file.size : 0
-          }))
-        })
-      });
-
-      for (const v of versions) {
-        if (v.file) await uploadVideo(created.id, v.n, v.file);
-      }
-
-      upProgress(95, "Saving notes…");
-      for (const c of notes) {
-        const saved = await api("/api/shots/" + created.id + "/notes", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(c)
-        });
-        rememberSecret(created.id, c.id, saved.secret);
-      }
-
-      shotId = created.id;
-      // Play from the server from now on, so every version behaves the same
-      // way here as it does for everyone opening the link.
-      for (const v of versions) {
-        if (v.url.startsWith("blob:")) URL.revokeObjectURL(v.url);
-        v.url = API_BASE + "/v/" + created.id + "/" + v.n;
-      }
-      const ver = activeVersion();
-      if (ver) showMedia(ver);
-
-      upProgress(100, "Done.");
-      const url = location.origin + location.pathname + "?s=" + created.id;
-      $("shareUrl").value = url;
-      $("publishWrap").hidden = true;
-      $("linkWrap").hidden = false;
-      history.replaceState(null, "", "?s=" + created.id);
-      paintNotes();
-      startPolling(created.id);
-    } catch (e) {
-      banner("Publish failed: " + (e.message || e));
-      btn.disabled = false;
-      $("upWrap").hidden = true;
-    }
-  }
-  $("publishBtn").addEventListener("click", publish);
-  $("copyBtn").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText($("shareUrl").value);
-      $("copyBtn").textContent = "Copied";
-      setTimeout(() => { $("copyBtn").textContent = "Copy"; }, 1500);
-    } catch (e) { $("shareUrl").select(); }
-  });
-
-  // ---- Keeping a shared shot in sync ------------------------------------
-  // Everyone is on the same link at once, so poll for notes, statuses and
-  // versions other people add. KV is eventually consistent, so a note this
-  // browser just wrote can be missing from the server's answer for a moment —
-  // keep very recent local ones rather than letting them blink out.
-  function startPolling(id) {
-    setInterval(async () => {
-      if (composing || document.hidden) return;
-      let data;
-      try { data = await api("/api/shots/" + id); } catch (e) { return; }
-
-      const incoming = (data.notes || []).map((c) => Object.assign({ strokes: [], status: "open" }, c));
-      const seen = new Set(incoming.map((c) => c.id));
-      const fresh = Date.now() - 60000;
-      for (const c of notes) {
-        if (!seen.has(c.id) && (c.createdAt || 0) > fresh) incoming.push(c);
-      }
-      const before = notes.map((c) => c.id + ":" + c.status).sort().join(",");
-      const after = incoming.map((c) => c.id + ":" + c.status).sort().join(",");
-
-      let changed = false;
-      if (before !== after) { notes = incoming; sortNotes(); changed = true; }
-
-      // Someone may have posted a new version while this tab was open.
-      for (const v of (data.versions || [])) {
-        if (versions.some((x) => x.n === v.n)) continue;
-        versions.push({
-          n: v.n, name: v.name, kind: kindOf(v.contentType), file: null, duration: v.duration || 0,
-          url: API_BASE + "/v/" + id + "/" + v.n
-        });
-        changed = true;
-        banner("v" + v.n + " was just added — pick it from the version list.", false);
-      }
-      if (changed) { versions.sort((a, b) => a.n - b.n); paintNotes(); paintVersionSelect(); }
-    }, 15000);
-  }
-
-  // ---- Opening a shared shot --------------------------------------------
-  async function openShared(id) {
-    $("dropSection").hidden = true;
-    $("reviewSection").hidden = false;
-    $("publishWrap").hidden = true;
-    $("linkWrap").hidden = false;
-    $("shareUrl").value = location.href;
-    banner("Loading review…", false);
-    try {
-      const data = await api("/api/shots/" + id);
-      shotId = id;
-      shotTitle = data.title || "";
-      $("shotName").value = shotTitle;
-      document.title = (shotTitle || "Video & Image Review") + " — Review";
-      versions = (data.versions || []).map((v) => ({
-        n: v.n, name: v.name, kind: kindOf(v.contentType), file: null, duration: v.duration || 0,
-        url: API_BASE + "/v/" + id + "/" + v.n
-      }));
-      versions.sort((a, b) => a.n - b.n);
-      if (!versions.length) throw new Error("this shot has no versions yet");
-      notes = (data.notes || []).map((c) => Object.assign({ strokes: [], status: "open" }, c));
-      sortNotes();
-      // Land on the newest version — that is the one being reviewed now.
-      activeV = versions[versions.length - 1].n;
-      showMedia(activeVersion());
-      $("subtitle").textContent =
-        "Reviewing " + (shotTitle || "shared shot") + ". Notes raised on earlier versions stay " +
-        "visible here until they're marked complete.";
-      banner("");
-      paintVersionSelect();
-      paintNotes();
-      startPolling(id);
-    } catch (e) {
-      banner("Couldn't load that review. The link may be wrong, or it was removed.");
-      $("reviewSection").hidden = true;
-    }
-  }
-
   // ---- Boot --------------------------------------------------------------
-  const params = new URLSearchParams(location.search);
-  const shared = params.get("s") || params.get("r");
-  if (!BACKEND_READY) {
-    $("publishBtn").disabled = true;
-    $("publishBlurb").textContent =
-      "Publishing isn't wired up yet — the Worker backend hasn't been deployed. " +
-      "Everything else works right now, including multiple versions; use Export notes to save feedback to a file.";
-    if (shared) banner("This link needs the backend deployed before it can load.");
-  } else if (shared) {
-    openShared(shared);
-  }
   paintNotes();
 })();
 </script>
