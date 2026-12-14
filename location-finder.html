@@ -76,7 +76,7 @@
     <span class="filename" id="fileName"></span>
     <div id="previewWrap" hidden><img id="previewImg" alt="Your reference photo"></div>
 
-    <label class="lf-field" id="urlField">Or paste a link to a photo
+    <label class="lf-field" id="urlField">Or paste a link to a photo or a page (you can also copy a photo and press Ctrl+V here)
       <input type="url" id="urlInput" placeholder="https://&hellip;" autocomplete="off">
     </label>
     <label class="lf-field">What is it? (optional, but it helps)
@@ -320,6 +320,22 @@
     if (f) { urlInput.value = ""; setFile(f, f.name); }
   });
 
+  // Ctrl+V: a copied image is used directly; a copied link goes in the link box.
+  document.addEventListener("paste", (e) => {
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for (const it of items) {
+      if (it.kind === "file" && it.type.startsWith("image/")) {
+        const f = it.getAsFile();
+        if (f) { e.preventDefault(); urlInput.value = ""; setFile(f, "pasted photo"); }
+        return;
+      }
+    }
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const text = ((e.clipboardData && e.clipboardData.getData("text")) || "").trim();
+    if (/^https?:\/\/\S+$/i.test(text)) { e.preventDefault(); urlInput.value = text; urlInput.focus(); }
+  });
+
   // ---- the run -----------------------------------------------------------
 
   function reset() {
@@ -337,9 +353,20 @@
       const link = urlInput.value.trim();
       if (link) {
         progress("Fetching the photo from that link…");
+        if (!/^https?:\/\//i.test(link)) throw new Error("That doesn't look like a link. It should start with https://");
+        let blob = null;
         const resp = await api("/fetch", { url: link });
-        if (!resp.ok) { let d = null; try { d = await resp.json(); } catch (e) { /* not JSON */ } throw new Error((d && d.error) || "That link could not be fetched."); }
-        if (!(await setFile(await resp.blob(), link))) return;
+        if (resp.ok) blob = await resp.blob();
+        else {
+          // Some sites refuse the server but let your own browser in.
+          try {
+            const direct = await fetch(link, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" });
+            if (direct.ok && (direct.headers.get("Content-Type") || "").startsWith("image/")) blob = await direct.blob();
+          } catch (e) { /* blocked there too */ }
+        }
+        if (!blob) { let d = null; try { d = await resp.json(); } catch (e) { /* not JSON */ } throw new Error((d && d.error) || "That link could not be fetched."); }
+        if (!(await setFile(blob, link))) return;
+        urlInput.value = "";
       }
       if (!file) throw new Error("Add a photo, or paste a link to one, first.");
 

@@ -464,26 +464,92 @@ function adjustForTarget(r) {
   return out;
 }
 
-/** Streams one remote image back to the page with CORS headers. */
-async function relayImage(target, origin) {
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const BLOCKED_MSG = "That site doesn't allow its photos to be fetched. Right-click the photo, choose Copy image, then press Ctrl+V on this page (or save it and drag it in).";
+
+function parseHttpUrl(value, base) {
   let u;
-  try { u = new URL(target); } catch (e) { throw new HttpError(400, "That link isn't a web address."); }
-  if (u.protocol !== "https:" && u.protocol !== "http:") throw new HttpError(400, "That link isn't a web address.");
-  let r;
-  try {
-    r = await fetch(u.toString(), { headers: { "User-Agent": USER_AGENT, "Accept": "image/*" } });
-  } catch (e) {
-    throw new HttpError(502, "That image could not be fetched.");
+  try { u = new URL(value, base); } catch (e) { return null; }
+  return u.protocol === "https:" || u.protocol === "http:" ? u : null;
+}
+
+/** Fetches a link the way a browser would; some sites refuse one Referer and accept another. */
+async function fetchLikeBrowser(u, accept) {
+  let last = null;
+  for (const referer of [u.origin + "/", "https://www.google.com/", ""]) {
+    const headers = { "User-Agent": BROWSER_UA, "Accept": accept, "Accept-Language": "en-US,en;q=0.9" };
+    if (referer) headers["Referer"] = referer;
+    try {
+      const r = await fetch(u.toString(), { headers, redirect: "follow" });
+      if (r.ok) return r;
+      last = r;
+      if (r.status === 404 || r.status === 410) break;
+    } catch (e) { /* try the next way */ }
   }
-  const type = (r.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-  if (!r.ok || !type.startsWith("image/") || type === "image/svg+xml") {
-    throw new HttpError(415, r.ok ? "That link is not a photo." : "That image could not be fetched (" + r.status + ").");
+  return last;
+}
+
+/** Finds the main photo of a web page: its og:image / twitter:image, or the image a Google Images link points at. */
+async function imageFromPage(r, pageUrl) {
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let html = "";
+  while (html.length < 600000) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    html += decoder.decode(value, { stream: true });
+    if (html.includes("</head>")) break;
   }
-  if (Number(r.headers.get("Content-Length") || 0) > MAX_FETCH_BYTES) throw new HttpError(413, "That image is too large.");
-  return new Response(r.body, {
-    status: 200,
-    headers: { ...cors(origin), "Content-Type": type, "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
-  });
+  try { await reader.cancel(); } catch (e) { /* already closed */ }
+  const metas = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const key of ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"]) {
+    for (const tag of metas) {
+      const name = /\b(?:property|name)\s*=\s*["']?([^"'\s>]+)/i.exec(tag);
+      if (!name || name[1].toLowerCase() !== key) continue;
+      const content = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+      const raw = content && (content[1] || content[2] || content[3]);
+      const found = raw && parseHttpUrl(raw.replace(/&amp;/g, "&"), pageUrl);
+      if (found) return found;
+    }
+  }
+  const link = /<link\b[^>]*\brel\s*=\s*["']?image_src["']?[^>]*>/i.exec(html);
+  const href = link && /\bhref\s*=\s*["']([^"']+)/i.exec(link[0]);
+  return href ? parseHttpUrl(href[1].replace(/&amp;/g, "&"), pageUrl) : null;
+}
+
+/**
+ * Streams one remote image back to the page with CORS headers. If the link is a
+ * web page rather than a photo, its main photo is used instead.
+ */
+async function relayImage(target, origin) {
+  let u = parseHttpUrl(target);
+  if (!u) throw new HttpError(400, "That link isn't a web address.");
+  // A Google Images result link carries the real photo's address in it.
+  const inner = u.searchParams.get("imgurl") || u.searchParams.get("mediaurl");
+  if (inner && parseHttpUrl(inner)) u = parseHttpUrl(inner);
+
+  for (let hop = 0; hop < 2; hop++) {
+    const r = await fetchLikeBrowser(u, hop ? "image/avif,image/webp,image/*,*/*;q=0.8" : "image/avif,image/webp,image/*,text/html;q=0.9,*/*;q=0.8");
+    if (!r) throw new HttpError(502, "That link could not be reached. Check it and try again.");
+    if (!r.ok) {
+      if (r.status === 404 || r.status === 410) throw new HttpError(404, "Nothing was found at that link. Check it and try again.");
+      throw new HttpError(415, BLOCKED_MSG);
+    }
+    const type = (r.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    if (type.startsWith("image/") && type !== "image/svg+xml") {
+      if (Number(r.headers.get("Content-Length") || 0) > MAX_FETCH_BYTES) throw new HttpError(413, "That image is too large.");
+      return new Response(r.body, {
+        status: 200,
+        headers: { ...cors(origin), "Content-Type": type, "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
+      });
+    }
+    if (hop === 0 && (type === "text/html" || type === "application/xhtml+xml")) {
+      const found = await imageFromPage(r, u);
+      if (found) { u = found; continue; }
+    }
+    break;
+  }
+  throw new HttpError(415, "No photo was found at that link. Right-click the photo itself, choose Copy image, then press Ctrl+V on this page.");
 }
 
 export default {
