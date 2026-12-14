@@ -1,5 +1,5 @@
-// Cloudflare Worker: storage + sharing backend for the Video Review tool
-// (feedback/video-review.html).
+// Cloudflare Worker: storage + sharing backend for the Video & Image Review
+// tool (feedback/video-review.html). A version can be a video or a still image.
 //
 // The unit of work is a SHOT, not a file. A shot holds many versions of the
 // same piece of work, and notes belong to the version they were raised on but
@@ -36,6 +36,16 @@ const MAX_NOTE_CHARS = 4000;
 const MAX_STROKES = 400;                    // per note, guards against giant payloads
 const MAX_POINTS_PER_STROKE = 4000;
 const STATUSES = ["open", "wip", "done"];
+
+// Only video and raster images are stored and served back. Anything else
+// (HTML, SVG, scripts) would be served from this Worker's own address, so it
+// is refused rather than trusted.
+function mediaType(t) {
+  const s = String(t || "").toLowerCase().slice(0, 100);
+  if (/^video\/[a-z0-9.+-]+$/.test(s)) return s;
+  if (/^image\/[a-z0-9.+-]+$/.test(s) && s !== "image/svg+xml") return s;
+  return null;
+}
 
 export default {
   async fetch(request, env) {
@@ -74,6 +84,9 @@ async function route(request, env, url, origin) {
     const incoming = Array.isArray(body.versions) ? body.versions.slice(0, MAX_VERSIONS) : [];
     if (!incoming.length) return json({ error: "a shot needs at least one version" }, 400, origin);
     for (const v of incoming) {
+      if (!mediaType(v.contentType || "video/mp4")) {
+        return json({ error: "only video and image files can be shared" }, 415, origin);
+      }
       if (Number(v.size) > MAX_VIDEO_BYTES) {
         return json({ error: "a version is larger than the 600 MB limit" }, 413, origin);
       }
@@ -88,7 +101,7 @@ async function route(request, env, url, origin) {
         n: Number(v.n) || i + 1,
         name: clip(v.name || "v" + (i + 1), 200),
         duration: Number(v.duration) || 0,
-        contentType: clip(v.contentType || "video/mp4", 100),
+        contentType: mediaType(v.contentType || "video/mp4"),
         size: Number(v.size) || 0,
         createdAt: Date.now(),
         ready: false,
@@ -136,6 +149,9 @@ async function route(request, env, url, origin) {
       return json({ error: "this shot already has " + MAX_VERSIONS + " versions" }, 409, origin);
     }
     const body = await request.json();
+    if (!mediaType(body.contentType || "video/mp4")) {
+      return json({ error: "only video and image files can be shared" }, 415, origin);
+    }
     if (Number(body.size) > MAX_VIDEO_BYTES) {
       return json({ error: "video is larger than the 600 MB limit" }, 413, origin);
     }
@@ -144,7 +160,7 @@ async function route(request, env, url, origin) {
       n,
       name: clip(body.name || "v" + n, 200),
       duration: Number(body.duration) || 0,
-      contentType: clip(body.contentType || "video/mp4", 100),
+      contentType: mediaType(body.contentType || "video/mp4"),
       size: Number(body.size) || 0,
       createdAt: Date.now(),
       ready: false,
@@ -267,6 +283,7 @@ async function serveVideo(request, env, id, vnum) {
   headers.set("accept-ranges", "bytes");
   headers.set("cache-control", "public, max-age=31536000, immutable");
   headers.set("access-control-allow-origin", "*");
+  headers.set("x-content-type-options", "nosniff");
 
   if (!object.body) return new Response(null, { status: 304, headers });
 
