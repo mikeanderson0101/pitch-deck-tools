@@ -49,6 +49,7 @@
   }
   .stage.drawing canvas{ pointer-events:auto; }
   .stage.drawing{ outline:2px solid var(--accent); outline-offset:2px; }
+  .stage.dropping{ outline:3px dashed var(--accent); outline-offset:3px; }
   .stage-flag{
     position:absolute; left:10px; top:10px; z-index:2; font-size:0.72rem; font-weight:700;
     background:rgba(0,0,0,0.66); color:#fff; padding:4px 9px; border-radius:20px; line-height:1.4;
@@ -198,7 +199,7 @@
   <section class="card dropzone" id="dropSection">
     <input type="file" id="fileInput" accept="video/*,image/*" hidden>
     <button class="btn primary" id="chooseFileBtn" type="button">Choose a video or image</button>
-    <p class="hint">or drag &amp; drop it here &mdash; it never leaves your computer</p>
+    <p class="hint">or drag &amp; drop it here, or paste an image with Ctrl+V &mdash; it never leaves your computer</p>
     <span class="filename" id="fileName"></span>
   </section>
 
@@ -210,7 +211,7 @@
       <span class="label">Version</span>
       <select id="versionSelect"></select>
       <input type="file" id="versionInput" accept="video/*,image/*" hidden>
-      <button class="icon-btn" id="addVersionBtn" type="button">+ Add version</button>
+      <button class="icon-btn" id="addVersionBtn" type="button" title="Or drop a video or image anywhere on the page, or paste an image">+ Add video or image</button>
     </div>
 
     <div class="layout">
@@ -506,10 +507,14 @@
     const file = $("versionInput").files[0];
     $("versionInput").value = "";
     if (!file) return;
+    addAsVersion(file);
+  });
+  function addAsVersion(file) {
     if (!isMediaFile(file)) { banner("That doesn't look like a video or image file."); return; }
     banner("");
+    if (composing) cancelCompose();
     switchVersion(addVersionLocal(file));
-  });
+  }
 
   // ---- Loading the first video ------------------------------------------
   function loadFirstFile(file) {
@@ -537,7 +542,40 @@
   ["dragleave", "drop"].forEach((ev) =>
     dropSection.addEventListener(ev, (e) => { e.preventDefault(); dropSection.classList.remove("dragover"); }));
   dropSection.addEventListener("drop", (e) => {
+    e.stopPropagation();                 // the page-wide drop below would add it twice
     if (e.dataTransfer.files && e.dataTransfer.files[0]) loadFirstFile(e.dataTransfer.files[0]);
+  });
+
+  // Once reviewing, a video or image dropped anywhere on the page (or an
+  // image pasted with Ctrl+V) comes in as the next version, ready to mark up.
+  function openOrAdd(file) {
+    if ($("reviewSection").hidden) loadFirstFile(file);
+    else addAsVersion(file);
+  }
+  const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+  document.addEventListener("dragover", (e) => {
+    if (!hasFiles(e) || $("reviewSection").hidden) return;
+    e.preventDefault();
+    stage.classList.add("dropping");
+  });
+  document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) stage.classList.remove("dropping"); });
+  document.addEventListener("drop", (e) => {
+    stage.classList.remove("dropping");
+    if (!hasFiles(e) || $("reviewSection").hidden) return;
+    e.preventDefault();
+    if (e.dataTransfer.files[0]) addAsVersion(e.dataTransfer.files[0]);
+  });
+  document.addEventListener("paste", (e) => {
+    if (/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
+    const item = Array.from((e.clipboardData && e.clipboardData.items) || [])
+      .find((i) => i.kind === "file" && /^(image|video)\//.test(i.type));
+    if (!item) return;
+    const blob = item.getAsFile();
+    if (!blob) return;
+    e.preventDefault();
+    const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg");
+    const name = blob.name && blob.name !== "image." + ext ? blob.name : "pasted-image." + ext;
+    openOrAdd(new File([blob], name, { type: blob.type }));
   });
 
   $("shotName").addEventListener("change", () => { shotTitle = $("shotName").value.trim(); });
