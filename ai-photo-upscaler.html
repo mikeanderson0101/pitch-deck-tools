@@ -255,8 +255,8 @@
 <div class="container">
 <div class="container">
   <h1>AI Photo Upscaler <span class="badge-wip">WIP</span></h1>
-  <p class="subtitle">Make a small or soft photo bigger and sharper with a real AI super-resolution model (Real-ESRGAN), running entirely in your browser. Nothing gets uploaded to a server. Great for pulling a low-res image up to size before dropping it into a Google Slides deck.</p>
-  <div class="note">The first upscale downloads the AI model (about 5&nbsp;MB), then everything runs on your own computer and your photo never leaves it. Chrome or Edge is fastest, because they let the model use your graphics card: most photos take a few seconds. Other browsers fall back to the processor, which works but can take a minute or more. After upscaling, hover over the result to compare a close-up of the original and the upscaled version side by side.</div>
+  <p class="subtitle">Make a small or soft photo bigger and sharper with a real AI super-resolution model, running entirely in your browser. Nothing gets uploaded to a server. Great for pulling a low-res image up to size before dropping it into a Google Slides deck.</p>
+  <div class="note">The first upscale downloads the AI model (2 to 30&nbsp;MB, depending on the settings), then everything runs on your own computer and your photo never leaves it. Chrome or Edge is fastest, because they let the model use your graphics card: most photos take a few seconds. Other browsers fall back to the processor, which works but can take a minute or more. After upscaling, hover over the result to compare a close-up of the original and the upscaled version side by side.</div>
   <div id="dropZone" class="drop-zone">
     <input type="file" id="fileInput" accept="image/*" hidden>
     <p>Drag &amp; drop a photo here, paste one with Ctrl+V, or <button id="browseBtn" type="button">browse a file</button></p>
@@ -269,10 +269,10 @@
         <option value="4" selected>4× bigger</option>
       </select>
     </label>
-    <label>Look
+    <label>Quality
       <select id="styleSelect">
-        <option value="natural" selected>Natural (keeps fine texture)</option>
-        <option value="clean">Clean (removes noise and JPEG blockiness)</option>
+        <option value="best" selected>Best detail (slower)</option>
+        <option value="fast">Fast (smoother look)</option>
       </select>
     </label>
     <button id="upscaleBtn" class="primary" type="button">Upscale with AI</button>
@@ -305,21 +305,29 @@
       <div id="zoomNew" class="zoom-box"><span>AI upscaled</span></div>
     </div>
   </div>
+  <p class="info" style="margin-top:28px;">AI models: 2xNomosUni and 4xNomosWebPhoto by <a href="https://github.com/Phhofm/models" style="color:var(--accent)">Philip Hofmann</a> (CC BY 4.0), and <a href="https://github.com/xinntao/Real-ESRGAN" style="color:var(--accent)">Real-ESRGAN</a> (BSD 3-Clause).</p>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.min.js"></script>
 <script>
 (function () {
-  // Real-ESRGAN "general x4v3" (SRVGGNetCompact, BSD-3-Clause, github.com/xinntao/Real-ESRGAN),
-  // converted to ONNX. "natural" is a 50/50 weight blend with the matching "wdn" (weak
-  // denoise) checkpoint, the same thing Real-ESRGAN's own --denoise_strength 0.5 does.
+  // Models, all converted to ONNX and served from this site:
+  // - 2xNomosUni_compact_multijpg_ldl and 4xNomosWebPhoto_RealPLKSR by Philip Hofmann
+  //   (github.com/Phhofm/models, CC-BY-4.0): photo models that keep fine texture.
+  // - Real-ESRGAN general x4v3, 50/50 blend with its "wdn" checkpoint
+  //   (github.com/xinntao/Real-ESRGAN, BSD-3-Clause): small and fast, smoother look.
   const MODEL_BASE = window.UPSCALER_MODEL_BASE || 'models/';
-  const MODEL_FILES = {
-    natural: 'realesr-general-x4v3-natural.onnx',
-    clean: 'realesr-general-x4v3-clean.onnx',
+  const MODELS = {
+    photo2x: { file: '2xNomosUni_compact_multijpg_ldl.onnx', scale: 2, mb: 2 },
+    photo4x: { file: '4xNomosWebPhoto_RealPLKSR.onnx', scale: 4, mb: 30 },
+    fast4x: { file: 'realesr-general-x4v3-natural.onnx', scale: 4, mb: 5 },
   };
-  const MODEL_SCALE = 4;
+  // Which model does the work for each choice. 3x runs a 4x model and sizes the result down.
+  function pickModel(scale, quality) {
+    if (scale === 2) return 'photo2x';
+    return quality === 'fast' ? 'fast4x' : 'photo4x';
+  }
   const TILE = 128;          // every model call gets exactly TILE x TILE pixels
-  const MARGIN = 12;         // context around each tile, cropped off afterwards, to hide seams
+  const MARGIN = 16;         // context around each tile, cropped off afterwards, to hide seams
   const CORE = TILE - 2 * MARGIN;
   const MAX_AI_INPUT = 2048; // larger photos are shrunk to this before the AI pass, then the result is resized to the full target size
   const MAX_OUTPUT_SIDE = 16000;
@@ -337,7 +345,7 @@
   let sourceImg = null, sourceName = 'photo';
   let cancelled = false;
   let resultUrl = null;
-  const sessions = {}; // style -> { session, backend }
+  const sessions = {}; // model key -> { session, backend }
 
   function show(el) { el.classList.remove('hidden'); }
   function hide(el) { el.classList.add('hidden'); }
@@ -366,6 +374,7 @@
     sourceImg = null; hide(controls); hide(results); hide(zoomWrap); hide(sizeInfo); clearError(); show(dropZone);
   });
   scaleSelect.addEventListener('change', updateSizeInfo);
+  styleSelect.addEventListener('change', updateSizeInfo);
 
   function handleFile(file) {
     clearError();
@@ -403,16 +412,17 @@
     let msg = 'Result will be ' + p.outW + ' × ' + p.outH + ' pixels.';
     if (p.capped) msg += ' (That\'s the largest size a browser can safely make, so it is less than the full ' + scaleSelect.value + '×.)';
     if (p.aiShrunk) msg += ' This photo is already large, so the AI works on a ' + p.aiW + ' × ' + p.aiH + ' copy and the result is sized up from that. The AI makes the biggest difference on small or soft photos.';
+    styleSelect.disabled = parseInt(scaleSelect.value, 10) === 2; // 2x has one model, and it is both fast and detailed
     sizeInfo.textContent = msg;
     show(sizeInfo);
   }
 
   // ---------- the model ----------
-  async function getSession(style) {
-    if (sessions[style]) return sessions[style];
+  async function getSession(key) {
+    if (sessions[key]) return sessions[key];
     if (typeof ort === 'undefined') throw new Error('The AI library did not load. Check your internet connection and reload the page.');
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
-    const resp = await fetch(MODEL_BASE + MODEL_FILES[style]);
+    const resp = await fetch(MODEL_BASE + MODELS[key].file);
     if (!resp.ok) throw new Error('Could not download the AI model (error ' + resp.status + ').');
     const bytes = new Uint8Array(await resp.arrayBuffer());
     const tryOrder = (navigator.gpu ? ['webgpu'] : []).concat(['wasm']);
@@ -422,10 +432,10 @@
         const session = await ort.InferenceSession.create(bytes, { executionProviders: [backend], graphOptimizationLevel: 'all' });
         // Warm-up run: also catches GPUs that create a session but can't actually run it.
         const probe = new ort.Tensor('float32', new Float32Array(3 * TILE * TILE), [1, 3, TILE, TILE]);
-        const out = await session.run({ input: probe });
-        const o = out.output; if (o.dispose) o.dispose();
-        sessions[style] = { session, backend };
-        return sessions[style];
+        const out = await session.run({ [session.inputNames[0]]: probe });
+        const o = out[session.outputNames[0]]; if (o.dispose) o.dispose();
+        sessions[key] = { session, backend };
+        return sessions[key];
       } catch (e) {
         console.warn('Backend ' + backend + ' failed, trying the next one:', e);
         lastErr = e;
@@ -452,7 +462,7 @@
     return (cur.width === w && cur.height === h) ? cur : drawToCanvas(cur, w, h);
   }
 
-  async function upscaleWithModel(inputCanvas, sess, onProgress) {
+  async function upscaleWithModel(inputCanvas, sess, MODEL_SCALE, onProgress) {
     const W = inputCanvas.width, H = inputCanvas.height;
     const src = inputCanvas.getContext('2d').getImageData(0, 0, W, H).data;
     const out = document.createElement('canvas');
@@ -479,8 +489,8 @@
             input[2 * plane + di] = src[si + 2] / 255;
           }
         }
-        const res = await sess.run({ input: new ort.Tensor('float32', input, [1, 3, TILE, TILE]) });
-        const o = res.output;
+        const res = await sess.run({ [sess.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, TILE, TILE]) });
+        const o = res[sess.outputNames[0]];
         const data = o.data instanceof Float32Array ? o.data : await o.getData();
         const S = TILE * MODEL_SCALE, oplane = S * S;
         const ow = cw * MODEL_SCALE, oh = ch * MODEL_SCALE, off = MARGIN * MODEL_SCALE;
@@ -489,7 +499,7 @@
         for (let y = 0; y < oh; y++) {
           for (let x = 0; x < ow; x++) {
             const si = (y + off) * S + (x + off), di = (y * ow + x) * 4;
-            td[di] = data[si] * 255 + 0.5;
+            td[di] = data[si] * 255 + 0.5; // Uint8ClampedArray clamps out-of-range values
             td[di + 1] = data[oplane + si] * 255 + 0.5;
             td[di + 2] = data[2 * oplane + si] * 255 + 0.5;
             td[di + 3] = 255;
@@ -512,19 +522,19 @@
     if (!sourceImg) return;
     clearError();
     cancelled = false;
-    const style = styleSelect.value;
+    const key = pickModel(parseInt(scaleSelect.value, 10), styleSelect.value);
     const p = plan();
     [upscaleBtn, resetBtn, scaleSelect, styleSelect].forEach((el) => { el.disabled = true; });
     hide(results); hide(zoomWrap);
     show(progressWrap);
-    setProgress(0, sessions[style] ? 'Starting…' : 'Downloading the AI model (first time only, about 5 MB)…');
+    setProgress(0, sessions[key] ? 'Starting…' : 'Downloading the AI model (first time only, about ' + MODELS[key].mb + ' MB)…');
     const t0 = performance.now();
     try {
-      const { session, backend } = await getSession(style);
+      const { session, backend } = await getSession(key);
       const aiInput = drawToCanvas(sourceImg, p.aiW, p.aiH);
       const where = backend === 'webgpu' ? 'graphics card' : 'processor (slower; Chrome or Edge can use the graphics card instead)';
       setProgress(0, 'Upscaling on your ' + where + '… 0%');
-      const big = await upscaleWithModel(aiInput, session, (f) => setProgress(f, 'Upscaling on your ' + where + '… ' + Math.round(f * 100) + '%'));
+      const big = await upscaleWithModel(aiInput, session, MODELS[key].scale, (f) => setProgress(f, 'Upscaling on your ' + where + '… ' + Math.round(f * 100) + '%'));
       setProgress(1, 'Finishing…');
       await nextFrame();
       const finalCanvas = (big.width === p.outW && big.height === p.outH) ? big : resizeCanvas(big, p.outW, p.outH);
@@ -547,6 +557,7 @@
     } finally {
       hide(progressWrap);
       [upscaleBtn, resetBtn, scaleSelect, styleSelect].forEach((el) => { el.disabled = false; });
+      updateSizeInfo();
     }
   });
 
