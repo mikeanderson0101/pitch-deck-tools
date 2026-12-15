@@ -1,12 +1,13 @@
 // Cloudflare Worker: backend for the Location Reference Finder tool
-// (location-finder.html).
+// (location-finder.html), and also for the Font Match Finder
+// (font-match-finder.html, the /font route), which shares its key and cap.
 //
 // The page sends a reference photo; this Worker asks Claude to pinpoint the
 // place, searches Google Images (through Serper) and Wikimedia Commons for it,
 // and asks Claude to pick the candidates that really show the same spot. The page itself does the image
 // resizing, de-duplication and zipping, so nothing is stored here.
 //
-// Deploy (dashboard, same pattern as font-match-proxy.js):
+// Deploy (Cloudflare dashboard):
 //   1. Storage & Databases -> KV -> create a namespace (any name).
 //   2. Compute -> Workers -> Create -> paste this file -> Deploy.
 //   3. Settings -> Bindings -> add a KV namespace binding named  BUDGET
@@ -291,8 +292,8 @@ async function claudeJson(env, content, schema, effort) {
   }
 }
 
-function imageBlock(b64) {
-  return { type: "image", source: { type: "base64", media_type: "image/jpeg", data: b64 } };
+function imageBlock(b64, mediaType = "image/jpeg") {
+  return { type: "image", source: { type: "base64", media_type: mediaType, data: b64 } };
 }
 
 // ---------------------------------------------------------------------------
@@ -401,6 +402,193 @@ async function gather(queries, env) {
     }
   }
   return { merged, failed: Array.from(failed) };
+}
+
+// ---------------------------------------------------------------------------
+// FONT MATCH FINDER (font-match-finder.html)
+// ---------------------------------------------------------------------------
+// The font tool shares this Worker so it uses the same API key and the same
+// spending cap. It sends one screenshot to /font and gets back the detected
+// fonts, their closest Google Fonts, and a header/body/subtext pairing.
+
+// Claude names a font; nothing guarantees the name is a real Google Fonts
+// family. Every name is checked against the live catalog before it reaches the
+// page, so an invented family is reported rather than quietly rendering as the
+// browser's default face.
+const FONTS_METADATA_URL = "https://fonts.google.com/metadata/fonts";
+const CATALOG_TTL_MS = 6 * 60 * 60 * 1000; // 6h
+let catalogCache = { index: null, fetchedAt: 0 };
+const FONT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+const FONT_MATCH_PROMPT = `You are a typography expert helping someone replicate a design's typography in Google Slides. Look at the attached image.
+
+First, determine how many DISTINCT fonts are visibly used in it:
+- If it's a single font sample (one typeface shown on its own, no other styles for context), treat this as ONE detected font with role "unknown".
+- If it's an existing design that already combines multiple type styles (a slide, poster, webpage, moodboard, etc.), identify EACH distinct font actually present and its role in that design: "header", "body", "subtext" (captions/labels/fine print), or "unknown" if a role isn't clear.
+
+MATCH BY STRUCTURE, NOT BY VIBE. For each distinct font, write the "analysis" field FIRST and let it choose the family:
+  a) WIDTH CLASS FIRST — the most commonly botched property. Compare the width of a capital O or M to its height. Roughly as wide as tall, or wider, means normal/wide: geometric and grotesque families like Poppins, Montserrat, Raleway, Work Sans, Inter, Manrope, Figtree, Outfit, Jost, DM Sans, Rubik, Nunito Sans. Visibly narrower than tall means condensed: only then reach for Oswald, Anton, Bebas Neue, Archivo Narrow, Barlow Condensed, Fjalla One. NEVER answer a wide geometric headline with a condensed face — a wide, circular, evenly-weighted display line is Poppins or Montserrat at a heavy weight, NOT Anton or Oswald.
+  b) BOWL SHAPE — a perfectly circular O with a single-storey a means geometric (Poppins, Jost, Outfit, Questrial). A slightly oval O with a double-storey a means grotesque or neo-grotesque (Inter, Roboto, Work Sans, Archivo, Manrope).
+  c) SERIFS AND CONTRAST — bracketed serifs with high stroke contrast means Playfair Display, Lora, Cormorant Garamond, EB Garamond; blocky slabs mean Roboto Slab, Zilla Slab, Bitter.
+  d) ONE FAMILY, MANY WEIGHTS — designs very often set the headline and the body in the SAME family at different weights. If the letterforms share a skeleton, name the same family for both and let weight and size differ. Do not invent a second family just because one line is bigger.
+
+Then produce a "pairing" -- the header/body/subtext trio to actually use for a matching Google Slides theme:
+- If you detected multiple fonts with clear roles, use those real matched fonts directly in the corresponding pairing roles (don't invent substitutes).
+- If you only detected one font, or roles were unclear, build a complementary pairing yourself around the best match, choosing genuinely available Google Fonts that work well together.
+
+Use the bare family name with no weight or style suffix ("Poppins", never "Poppins Bold"). In the pairing, each "sample" is short example text for that role: a headline, a sentence or two of body copy, and a caption.
+
+"detected" should have one entry per distinct font actually found in the image (typically 1-4). Any family genuinely on Google Fonts is fair game — the names above are orientation, not a menu, and every name is validated against the live catalog before use.`;
+
+// Structured outputs: Claude's reply is guaranteed to parse and match this.
+const FONT_ROLE_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["font", "sample"],
+  properties: { font: { type: "string" }, sample: { type: "string" } },
+};
+const FONT_SCHEMA = {
+  type: "object", additionalProperties: false,
+  required: ["analysis", "detected", "pairing"],
+  properties: {
+    analysis: { type: "string" },
+    detected: {
+      type: "array",
+      items: {
+        type: "object", additionalProperties: false, required: ["role", "analysis", "match"],
+        properties: {
+          role: { type: "string", enum: ["header", "body", "subtext", "unknown"] },
+          analysis: { type: "string" },
+          match: {
+            type: "object", additionalProperties: false, required: ["name", "confidence", "reason"],
+            properties: {
+              name: { type: "string" },
+              confidence: { type: "string", enum: ["High", "Medium", "Low"] },
+              reason: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+    pairing: {
+      type: "object", additionalProperties: false, required: ["header", "body", "subtext"],
+      properties: { header: FONT_ROLE_SCHEMA, body: FONT_ROLE_SCHEMA, subtext: FONT_ROLE_SCHEMA },
+    },
+  },
+};
+
+function normalizeFontKey(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+const FONT_STYLE_WORDS = [
+  "thin", "extralight", "ultralight", "light", "regular", "normal", "book",
+  "medium", "semibold", "demibold", "bold", "extrabold", "ultrabold", "black",
+  "heavy", "italic", "oblique", "condensed", "expanded",
+];
+
+/** { normalizedKey -> canonical family name }, cached per isolate for 6h. */
+async function googleFontIndex() {
+  const now = Date.now();
+  if (catalogCache.index && now - catalogCache.fetchedAt < CATALOG_TTL_MS) {
+    return catalogCache.index;
+  }
+  try {
+    const txt = await (await fetch(FONTS_METADATA_URL)).text();
+    // Google prefixes this endpoint with an XSSI guard.
+    const data = JSON.parse(txt.replace(/^\)\]\}'/, ""));
+    const index = {};
+    (data.familyMetadataList || []).forEach((f) => {
+      if (f && f.family) index[normalizeFontKey(f.family)] = f.family;
+    });
+    if (Object.keys(index).length) {
+      catalogCache = { index, fetchedAt: now };
+      return index;
+    }
+  } catch (e) {
+    // Fall through — an unreachable catalog must not break the whole lookup.
+  }
+  return catalogCache.index || null;
+}
+
+/**
+ * Resolves a requested family to a real Google Fonts family name.
+ * { family, matched, unverified?, approximate? } — family is null when nothing
+ * plausible matched, so the caller can report it instead of shipping a name
+ * the browser will silently ignore.
+ */
+function resolveGoogleFont(requested, index) {
+  const out = { requested: requested || "", family: null, matched: false };
+  if (!requested) return out;
+
+  // Catalog unreachable: pass the name through unvalidated and say so.
+  if (!index) {
+    return { ...out, family: requested, matched: true, unverified: true };
+  }
+
+  const key = normalizeFontKey(requested);
+  if (index[key]) return { ...out, family: index[key], matched: true };
+
+  // "Poppins Bold" / "Roboto Condensed Light" -> peel trailing style words.
+  const words = String(requested).trim().split(/\s+/);
+  while (words.length > 1 && FONT_STYLE_WORDS.includes(words[words.length - 1].toLowerCase())) {
+    words.pop();
+    const trimmed = index[normalizeFontKey(words.join(" "))];
+    if (trimmed) return { ...out, family: trimmed, matched: true };
+  }
+
+  // Last resort: the longest catalog family made of the name's leading words
+  // ("Archivo Black Condensed" -> "Archivo Black"). Whole words only, so
+  // "Interstate" isn't quietly turned into "Inter", and an approximate match
+  // is reported to the page rather than shown as if Claude had named it.
+  const all = String(requested).trim().split(/\s+/);
+  for (let n = all.length - 1; n >= 1; n--) {
+    const hit = index[normalizeFontKey(all.slice(0, n).join(" "))];
+    if (hit) return { ...out, family: hit, matched: true, approximate: true };
+  }
+  return out;
+}
+
+/** Rewrites every font name in the spec to a validated family, in place. */
+function validateSpecFonts(spec, index) {
+  const applied = {};
+  const unmatched = [];
+  const approximate = [];
+  let unverified = false;
+
+  const fix = (obj, key) => {
+    const name = obj && obj[key];
+    if (!name) return;
+    const r = resolveGoogleFont(name, index);
+    if (r.family) {
+      obj[key] = r.family;
+      applied[r.family] = true;
+      if (r.unverified) unverified = true;
+      if (r.approximate) approximate.push(name + " \u2192 " + r.family);
+    } else {
+      unmatched.push(name);
+      delete obj[key];
+    }
+  };
+
+  (spec.detected || []).forEach((d) => fix(d && d.match, "name"));
+  ["header", "body", "subtext"].forEach((role) => fix(spec.pairing && spec.pairing[role], "font"));
+
+  return {
+    applied: Object.keys(applied).sort(),
+    unmatched: [...new Set(unmatched)],
+    approximate: [...new Set(approximate)],
+    unverified,
+  };
+}
+
+async function handleFont(body, env) {
+  const mediaType = FONT_IMAGE_TYPES.includes(body.mediaType) ? body.mediaType : null;
+  if (!mediaType || !isBase64(body.image, MAX_REFERENCE_B64)) {
+    throw new HttpError(400, "Expected a JPG, PNG, GIF or WebP image under about 2 MB.");
+  }
+  const spec = await claudeJson(env,
+    [imageBlock(body.image, mediaType), { type: "text", text: FONT_MATCH_PROMPT }], FONT_SCHEMA, "medium");
+  spec.fonts = validateSpecFonts(spec, await googleFontIndex());
+  return { ...spec, budget: await budgetStatus(env) };
 }
 
 // ---------------------------------------------------------------------------
@@ -599,6 +787,7 @@ export default {
       if (url.pathname === "/analyze") return json(await handleAnalyze(body, env), 200, origin);
       if (url.pathname === "/search") return json(await handleSearch(body, env), 200, origin);
       if (url.pathname === "/rank") return json(await handleRank(body, env), 200, origin);
+      if (url.pathname === "/font") return json(await handleFont(body, env), 200, origin);
       // A pasted link to the reference photo: the browser can't read another
       // site's image itself, so it comes through here.
       if (url.pathname === "/fetch") return await relayImage(clip(body.url, 2000), origin);
