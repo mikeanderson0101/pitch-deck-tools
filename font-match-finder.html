@@ -66,7 +66,7 @@
   </header>
 
   <div class="note" style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 16px; font-size:0.85rem; color:var(--muted2); margin-bottom:20px;">
-    Your image is sent to a small proxy server (not directly to Claude) so the API key never has to live in this page. Nothing else about the image is stored anywhere.
+    Unlike the other tools here, this one sends your image to Claude for analysis, through the site's own small server (the same one the Location Finder uses) so the API key never lives in this page. The site doesn't keep a copy. Each match costs about 2 cents from the shared $20 budget.
   </div>
 
   <section class="card dropzone" id="dropzone">
@@ -90,6 +90,11 @@
       <div class="progress-status" id="progressStatus">Analyzing font&hellip;</div>
     </div>
     <div class="summary warn" id="errorMsg" hidden></div>
+    <div id="passField" hidden style="margin-top:12px;">
+      <label for="passInput" style="font-size:0.85rem; color:var(--muted2);">Passcode</label>
+      <input type="password" id="passInput" autocomplete="off" style="margin-left:8px;">
+    </div>
+    <p id="budgetLine" hidden style="font-size:0.8rem; color:var(--muted2); margin:12px 0 0;"></p>
   </section>
 
   <section class="card" id="resultsSection" hidden>
@@ -111,34 +116,36 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
 
-  // Filled in once the Cloudflare Worker proxy (worker/font-match-proxy.js) is deployed.
-  const PROXY_URL = "PLACEHOLDER_WORKER_URL";
+  // Shares the Location Finder's Cloudflare Worker (worker/location-finder-api.js,
+  // the /font route), so it uses the same API key and the same spending cap.
+  const API_URL = "https://location-finder-api.michael-graves-anderson.workers.dev/font";
+
+  // The server takes JPG, PNG, GIF or WebP up to about 2 MB, and Claude gains
+  // nothing from more than about 2000px on the long edge. Anything else is
+  // redrawn as a JPG first.
+  const SEND_AS_IS = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+  const MAX_EDGE = 2000;
+  const MAX_SEND_BYTES = 2 * 1024 * 1024;
 
   const dropzone = $("dropzone"), fileInput = $("fileInput"), chooseFileBtn = $("chooseFileBtn"), fileNameEl = $("fileName");
   const previewWrap = $("previewWrap"), previewImg = $("previewImg"), previewMeta = $("previewMeta");
   const controlsSection = $("controlsSection"), resetBtn = $("resetBtn"), analyzeBtn = $("analyzeBtn");
   const progressWrap = $("progressWrap"), progressStatus = $("progressStatus");
-  const errorMsg = $("errorMsg");
-  const resultsSection = $("resultsSection"), analysisText = $("analysisText"), matchesList = $("matchesList"), pairingGrid = $("pairingGrid"), fontNotice = $("fontNotice");
+  const errorMsg = $("errorMsg"), passField = $("passField"), passInput = $("passInput");
+  const budgetLine = $("budgetLine"), resultsSection = $("resultsSection"), analysisText = $("analysisText"), matchesList = $("matchesList"), pairingGrid = $("pairingGrid"), fontNotice = $("fontNotice");
 
-  let base64Data = null, mediaType = null;
+  let upload = null; // { mediaType, image } ready to send, image in base64
   const loadedFonts = new Set();
 
-  // Until the Worker is deployed and its URL pasted in above, say so up front
-  // and disable the upload rather than letting someone pick a file and only
-  // then hit a failure.
-  const BACKEND_READY = !!PROXY_URL && PROXY_URL.indexOf("PLACEHOLDER") !== 0;
-  if (!BACKEND_READY) {
-    const notice = document.createElement("div");
-    notice.className = "summary warn";
-    notice.style.marginBottom = "20px";
-    notice.textContent =
-      "This tool isn't connected to its analysis backend yet, so uploads are " +
-      "disabled. Everything else on the page is finished and working.";
-    dropzone.parentNode.insertBefore(notice, dropzone);
-    dropzone.style.opacity = "0.5";
-    dropzone.style.pointerEvents = "none";
-    chooseFileBtn.disabled = true;
+  // Same passcode the Location Finder remembers, if the server asks for one.
+  try { passInput.value = localStorage.getItem("lf-pass") || ""; } catch (e) { /* storage unavailable */ }
+
+  /** Creates an element with an optional class and text (never parsed as HTML). */
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
   }
 
   function showError(msg) {
@@ -151,9 +158,11 @@
   }
 
   chooseFileBtn.addEventListener("click", () => fileInput.click());
-  ["dragover"].forEach((evt) => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); }));
-  ["dragleave", "drop"].forEach((evt) => dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+  dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
   dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
     const f = e.dataTransfer.files && e.dataTransfer.files[0];
     if (f) handleFile(f);
   });
@@ -161,30 +170,68 @@
     if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
   });
 
-  function handleFile(file) {
+  async function handleFile(file) {
     clearError();
     if (!file.type.startsWith("image/")) {
       showError("Please choose an image file (PNG, JPG, screenshot).");
       return;
     }
-    mediaType = file.type;
-    const reader = new FileReader();
-    reader.onload = () => {
-      base64Data = reader.result.split(",")[1];
-      previewImg.src = reader.result;
-      previewMeta.textContent = file.name + " · " + Math.round(file.size / 1024) + " KB";
-      previewWrap.hidden = false;
-      fileNameEl.textContent = file.name;
-      controlsSection.hidden = false;
-      resultsSection.hidden = true;
-    };
-    reader.onerror = () => showError("Could not read that file.");
-    reader.readAsDataURL(file);
+    let img;
+    try {
+      img = await decodeImage(file);
+    } catch (e) {
+      showError("Your browser couldn't open that image. Try saving it as PNG or JPG first.");
+      return;
+    }
+    upload = await prepareUpload(file, img);
+    URL.revokeObjectURL(previewImg.src);
+    previewImg.src = URL.createObjectURL(file);
+    previewMeta.textContent = file.name + " · " + img.naturalWidth + "×" + img.naturalHeight + " · " + Math.round(file.size / 1024) + " KB";
+    previewWrap.hidden = false;
+    fileNameEl.textContent = file.name;
+    controlsSection.hidden = false;
+    resultsSection.hidden = true;
+  }
+
+  function decodeImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("decode failed")); };
+      img.src = url;
+    });
+  }
+
+  function readBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  /** Sends small, supported images untouched; shrinks or converts the rest. */
+  async function prepareUpload(file, img) {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (SEND_AS_IS.includes(file.type) && file.size <= MAX_SEND_BYTES && Math.max(w, h) <= MAX_EDGE) {
+      return { mediaType: file.type, image: await readBase64(file) };
+    }
+    const scale = Math.min(1, MAX_EDGE / Math.max(w, h));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * scale));
+    c.height = Math.max(1, Math.round(h * scale));
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; // transparent areas would otherwise turn black in a JPG
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((resolve) => c.toBlob(resolve, "image/jpeg", 0.92));
+    return { mediaType: "image/jpeg", image: await readBase64(blob) };
   }
 
   resetBtn.addEventListener("click", () => {
-    base64Data = null;
-    mediaType = null;
+    upload = null;
     fileInput.value = "";
     previewWrap.hidden = true;
     fileNameEl.textContent = "";
@@ -196,23 +243,28 @@
   function loadGoogleFont(fontName) {
     if (!fontName || loadedFonts.has(fontName)) return;
     loadedFonts.add(fontName);
-    const family = fontName.trim().replace(/\s+/g, "+");
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = "https://fonts.googleapis.com/css2?family=" + family + ":wght@400;600;700&display=swap";
+    link.href = "https://fonts.googleapis.com/css2?family=" +
+      encodeURIComponent(fontName.trim()).replace(/%20/g, "+") + ":wght@400;600;700&display=swap";
     document.head.appendChild(link);
   }
   function specimenUrl(fontName) {
-    return "https://fonts.google.com/specimen/" + fontName.trim().replace(/\s+/g, "+");
+    return "https://fonts.google.com/specimen/" + encodeURIComponent(fontName.trim()).replace(/%20/g, "+");
   }
-  function escapeHtml(str) {
-    const div = document.createElement("div");
-    div.textContent = str == null ? "" : str;
-    return div.innerHTML;
+  function fontStack(fontName) {
+    return '"' + fontName.replace(/["\\]/g, "") + '", sans-serif';
+  }
+
+  function showBudget(b) {
+    if (!b || b.spent == null) return;
+    budgetLine.hidden = false;
+    budgetLine.textContent = "$" + b.remaining.toFixed(2) + " of the shared $" + b.budget +
+      " Claude budget left (shared with the Location Finder)";
   }
 
   analyzeBtn.addEventListener("click", async () => {
-    if (!base64Data) return;
+    if (!upload) return;
     clearError();
     analyzeBtn.disabled = true;
     resetBtn.disabled = true;
@@ -221,19 +273,31 @@
     progressStatus.textContent = "Analyzing font…";
 
     try {
-      const resp = await fetch(PROXY_URL, {
+      const resp = await fetch(API_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mediaType: mediaType, base64Data: base64Data }),
+        headers: { "Content-Type": "application/json", "X-Passcode": passInput.value },
+        body: JSON.stringify(upload),
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error((data && data.error) || "Request failed: " + resp.status);
+      if (resp.status === 401) {
+        passField.hidden = false;
+        passInput.focus();
+        throw Object.assign(new Error(passInput.value ? "That passcode isn't right." :
+          "This tool needs a passcode. Enter it below and try again."), { plain: true });
+      }
+      try { localStorage.setItem("lf-pass", passInput.value); } catch (e) { /* storage unavailable */ }
+      let data = null;
+      try { data = await resp.json(); } catch (e) { /* not JSON, e.g. a Cloudflare error page */ }
+      if (!resp.ok || !data) {
+        throw new Error((data && data.error) || "the server answered with an error (" + resp.status + ").");
       }
       renderResults(data);
+      showBudget(data.budget);
     } catch (err) {
       console.error(err);
-      showError("Something went wrong analyzing this font: " + err.message);
+      const offline = err instanceof TypeError;
+      showError(offline ? "Couldn't reach the analysis server. Check your connection and try again."
+        : err.plain ? err.message
+        : "Something went wrong analyzing this image: " + err.message);
     } finally {
       progressWrap.hidden = true;
       analyzeBtn.disabled = false;
@@ -244,31 +308,39 @@
   function renderResults(data) {
     analysisText.textContent = data.analysis || "";
 
-    matchesList.innerHTML = "";
+    matchesList.replaceChildren();
     (data.detected || []).forEach((d) => {
       const m = d.match || {};
       // A name the Worker couldn't find on Google Fonts is stripped rather than
       // shipped, so skip it here and let the notice below explain why.
       if (!m.name) return;
       loadGoogleFont(m.name);
-      const div = document.createElement("div");
-      div.className = "match-card";
-      div.innerHTML =
-        '<div class="info">' +
-        (d.role && d.role !== "unknown" ? '<span class="roletag">' + escapeHtml(d.role) + "</span><br>" : "") +
-        '<p class="fontname">' + escapeHtml(m.name) + "</p>" +
-        '<p class="sample" style="font-family:\'' + escapeHtml(m.name) + '\', sans-serif;">Aa Bb Cc &mdash; The quick brown fox</p>' +
-        (d.analysis ? '<p class="desc">' + escapeHtml(d.analysis) + "</p>" : "") +
-        (m.reason ? '<p class="reason">' + escapeHtml(m.reason) + "</p>" : "") +
-        "</div>" +
-        '<div class="side">' +
-        (m.confidence ? '<span class="confidence">' + escapeHtml(m.confidence) + "</span>" : "") +
-        '<a class="btn small" href="' + specimenUrl(m.name) + '" target="_blank" rel="noopener">View on Google Fonts</a>' +
-        "</div>";
-      matchesList.appendChild(div);
+
+      const info = el("div", "info");
+      if (d.role && d.role !== "unknown") {
+        info.append(el("span", "roletag", d.role), el("br"));
+      }
+      info.append(el("p", "fontname", m.name));
+      const sample = el("p", "sample", "Aa Bb Cc \u2014 The quick brown fox");
+      sample.style.fontFamily = fontStack(m.name);
+      info.append(sample);
+      if (d.analysis) info.append(el("p", "desc", d.analysis));
+      if (m.reason) info.append(el("p", "reason", m.reason));
+
+      const side = el("div", "side");
+      if (m.confidence) side.append(el("span", "confidence", m.confidence));
+      const link = el("a", "btn small", "View on Google Fonts");
+      link.href = specimenUrl(m.name);
+      link.target = "_blank";
+      link.rel = "noopener";
+      side.append(link);
+
+      const card = el("div", "match-card");
+      card.append(info, side);
+      matchesList.append(card);
     });
 
-    pairingGrid.innerHTML = "";
+    pairingGrid.replaceChildren();
     const pairing = data.pairing || {};
     const roles = [
       { key: "header", label: "Header", cls: "role-header" },
@@ -279,37 +351,35 @@
       const r = pairing[role.key];
       if (!r || !r.font) return;
       loadGoogleFont(r.font);
-      const div = document.createElement("div");
-      div.className = "pairing-role " + role.cls;
-      div.innerHTML =
-        '<p class="rolelabel">' + role.label + "</p>" +
-        '<p class="rolefont">' + escapeHtml(r.font) + "</p>" +
-        '<p class="rolesample" style="font-family:\'' + escapeHtml(r.font) + '\', sans-serif;">' + escapeHtml(r.sample) + "</p>";
-      pairingGrid.appendChild(div);
+      const sample = el("p", "rolesample", r.sample || "");
+      sample.style.fontFamily = fontStack(r.font);
+      const box = el("div", "pairing-role " + role.cls);
+      box.append(el("p", "rolelabel", role.label), el("p", "rolefont", r.font), sample);
+      pairingGrid.append(box);
     });
 
     // Every family above was checked against the live Google Fonts catalog by
-    // the proxy. Anything it couldn't find is surfaced here rather than being
-    // shown as a match that silently renders in a fallback face.
+    // the proxy. Anything it couldn't find, or only matched approximately, is
+    // surfaced here rather than shown as if it were exact.
     const f = data.fonts || {};
-    fontNotice.innerHTML = "";
-    if ((f.unmatched || []).length) {
-      const warn = document.createElement("div");
-      warn.className = "summary warn";
-      warn.style.marginTop = "16px";
-      warn.textContent =
-        "Claude suggested " + f.unmatched.join(", ") +
-        ", which " + (f.unmatched.length === 1 ? "isn't" : "aren't") +
-        " on Google Fonts, so " + (f.unmatched.length === 1 ? "it was" : "they were") +
-        " left out.";
-      fontNotice.appendChild(warn);
+    fontNotice.replaceChildren();
+    const notice = (cls, text) => {
+      const n = el("div", cls, text);
+      n.style.marginTop = "16px";
+      fontNotice.append(n);
+    };
+    const unmatched = f.unmatched || [];
+    if (unmatched.length) {
+      const one = unmatched.length === 1;
+      notice("summary warn", "Claude suggested " + unmatched.join(", ") + ", which " +
+        (one ? "isn't" : "aren't") + " on Google Fonts, so " + (one ? "it was" : "they were") + " left out.");
+    }
+    if ((f.approximate || []).length) {
+      notice("summary", "Not on Google Fonts under that exact name, so the closest family was used: " +
+        f.approximate.join(", ") + ".");
     }
     if (f.unverified) {
-      const note = document.createElement("div");
-      note.className = "summary";
-      note.style.marginTop = "16px";
-      note.textContent = "The Google Fonts catalog was unreachable, so these names weren't verified.";
-      fontNotice.appendChild(note);
+      notice("summary", "The Google Fonts catalog was unreachable, so these names weren't verified.");
     }
 
     resultsSection.hidden = false;
